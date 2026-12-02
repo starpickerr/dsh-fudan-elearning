@@ -4,24 +4,17 @@ import { existsSync } from 'node:fs'
 import { cp, mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
-import { build } from 'esbuild'
 
 const directory = import.meta.dirname
 const repo = join(directory, '..')
 const source = JSON.parse(await readFile(join(directory, 'source-lock.json'), 'utf8'))
 const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'))
+const mode = process.argv[2]
+if (mode && mode !== 'platform') throw new Error('Expected platform.')
+const destination = resolve(process.argv[3] ?? directory)
 const target = `${process.platform}-${process.arch}`
 if (!['darwin-arm64', 'win32-x64'].includes(target)) {
   throw new Error(`Build the plugin on macOS Apple Silicon or Windows x64 (current: ${target}).`)
-}
-const alcor = process.env.ALCOR_SOURCE ? resolve(process.env.ALCOR_SOURCE) : resolve(repo, '../Alcor')
-const sharedSources = {
-  name: 'alcor-shared-sources',
-  setup(build) {
-    build.onResolve({ filter: /^\.\.\/\.\.\/\.\.\/Alcor\// }, ({ path }) => ({
-      path: join(alcor, path.slice('../../../Alcor/'.length)),
-    }))
-  },
 }
 const files = ['mcp_server.py', 'pyproject.toml', ...(await readdir(join(repo, source.module)))
   .filter(name => /\.(py|json|sql)$/.test(name)).map(name => source.module + '/' + name)].sort()
@@ -53,7 +46,8 @@ for (const [name, version] of Object.entries(source.dependencies)) {
 const stage = await mkdtemp(join(tmpdir(), 'dsh-source-package-'))
 try {
   execFileSync(python, ['-B', join(repo, 'build_mcp.py'), '--dist-dir', stage, '--build-dir', join(stage, 'build')], { stdio: 'inherit' })
-  const server = join(directory, 'server')
+  const output = mode ? join(stage, 'package') : directory
+  const server = join(output, 'server')
   await rm(server, { recursive: true, force: true })
   if (process.platform === 'win32') {
     // The one-file bootloader extracts DLLs under TEMP, away from pnpm's nested install path.
@@ -76,12 +70,21 @@ try {
   await writeFile(join(server, 'platform.json'), JSON.stringify({ target }) + '\n')
   await mkdir(join(server, 'licenses'), { recursive: true })
   await cp(metadata.license, join(server, 'licenses/Python-LICENSE.txt'))
-  await build({ entryPoints: [join(directory, 'src/index.ts')], outdir: join(directory, 'lib'), bundle: true,
-    plugins: [sharedSources], packages: 'external', format: 'esm', platform: 'node', target: 'node24' })
-  const client = await build({ entryPoints: [join(directory, 'src/client.jsx')], bundle: true,
-    external: ['react', 'react-dom', 'zod', '@deepseek-ai/cordis', '@deepseek-ai/dsh-client-ui-primitives'],
-    plugins: [sharedSources], loader: { '.css': 'text', '.svg': 'dataurl' }, format: 'cjs', platform: 'browser', write: false, target: 'es2022' })
-  await writeFile(join(directory, 'lib/client.js'), `window.__ModuleLoader__.load({id:${JSON.stringify(manifest.name)},factory(require){const module={exports:{}};const exports=module.exports;\n${client.outputFiles[0].text}\nreturn module.exports;}});\n`)
+  if (mode !== 'platform') await import('./build-client.mjs')
+  if (mode) {
+    const packed = {
+      name: `${manifest.name}-${target}`, version: manifest.version,
+      os: [process.platform], cpu: [process.arch], license: manifest.license,
+      repository: manifest.repository, publishConfig: { access: 'public' },
+    }
+    for (const entry of ['THIRD_PARTY_NOTICES.md', 'DSH-LICENSE.txt']) {
+      await cp(join(directory, entry), join(output, entry))
+    }
+    await writeFile(join(output, 'package.json'), JSON.stringify(packed, null, 2) + '\n')
+    await mkdir(destination, { recursive: true })
+    execFileSync(process.execPath, [process.env.npm_execpath, 'pack', '--ignore-scripts', '--pack-destination', destination],
+      { cwd: output, stdio: 'inherit' })
+  }
 } finally {
   await rm(stage, { recursive: true, force: true })
 }

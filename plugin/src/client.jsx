@@ -14,5 +14,5 @@ function Settings({ api, view }) {
 export async function apply(ctx) {
   ctx.effect(() => { const element = document.createElement('style'); element.textContent = style + connectionStyle + noticeStyle; document.head.append(element); return () => element.remove() })
   await ctx.remote.$mount(remote)
-  ctx.inject(['remote.alcorSchool'], inner => inner.slots.inject('plugins.bundle.config', () => inner.slots.register({ name: 'plugins.bundle.config', key: '@alcor/elearning', inject: () => ({ api: inner.remote.alcorSchool }) }, withModeView(inner,'@alcor/elearning',Settings))))
+  ctx.inject(['remote.alcorSchool'], inner => inner.slots.inject('plugins.bundle.config', () => inner.slots.register({ name: 'plugins.bundle.config', key: '@starpickerr/dsh-fudan-elearning', inject: () => ({ api: inner.remote.alcorSchool }) }, withModeView(inner,'@alcor/elearning',Settings))))
 }

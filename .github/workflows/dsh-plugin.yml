@@ -54,13 +54,17 @@ jobs:
         shell: bash
       - name: Package the native plugin
         working-directory: dsh-fudan-elearning/plugin
-        run: npm pack
+        run: |
+          npm run pack:public
+          npm run pack:platform
+          npm run test:pack
       - name: Verify the packaged browser offline
         shell: bash
         run: |
           python_exe=.venv/bin/python
           if [[ "$RUNNER_OS" == Windows ]]; then python_exe=.venv/Scripts/python.exe; fi
-          "$python_exe" tests/check_packaged_browser.py plugin/*.tgz
+          target=$(node -p 'process.platform + "-" + process.arch')
+          "$python_exe" tests/check_packaged_browser.py plugin/*-"$target"-*.tgz
       - uses: actions/upload-artifact@v7
         with:
           name: dsh-plugin-${{ matrix.platform }}
