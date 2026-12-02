@@ -1,4 +1,5 @@
 """Canvas API、网络请求与浏览器登录。"""
+from contextlib import ExitStack, contextmanager
 import http.cookiejar
 import http.client
 import ipaddress
@@ -11,6 +12,7 @@ import socket
 import ssl
 import mimetypes
 import time
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -43,13 +45,6 @@ def transfer_url(url, origin):
 class NoWriteRedirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, *args, **kwargs):
         return None
-
-
-def _apply_browsers_path_env():
-    """Keep Playwright's Chromium under the writable data dir when the host exports one."""
-    data_dir = os.environ.get("STELLA_DATA_DIR")
-    if data_dir and not os.environ.get("PLAYWRIGHT_BROWSERS_PATH"):
-        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = os.path.join(os.path.expanduser(data_dir), "ms-playwright")
 
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
@@ -366,6 +361,42 @@ def ensure_login(config, store, cancel_event=None, progress_callback=None):
     return canvas
 
 
+@contextmanager
+def bundled_browser_environment():
+    """Configure the frozen MCP's own browser before any RPC worker starts."""
+    if not getattr(sys, "frozen", False):
+        yield
+        return
+    browsers = os.path.join(os.path.dirname(sys.executable), "browsers")
+    previous = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    with ExitStack() as resources:
+        # Reserve 100 UTF-16 units for the versioned shell and ICU files under the browser root.
+        if sys.platform == "win32" and len(browsers.encode("utf-16-le")) // 2 >= 160 and os.path.isdir(browsers):
+            import _winapi
+
+            # CreateJunction adds its own NT namespace prefix and cannot target a network share.
+            target = browsers.removeprefix("\\\\?\\")
+            if not target.startswith(("\\\\", "UNC\\")):
+                try:
+                    # A sibling of _MEIPASS: the one-file bootloader follows junctions inside its extraction tree.
+                    folder = resources.enter_context(tempfile.TemporaryDirectory(prefix="el-", dir=os.path.dirname(sys._MEIPASS)))
+                    link = os.path.join(folder, "b")
+                    _winapi.CreateJunction(target, link)
+                    resources.callback(os.rmdir, link)
+                    browsers = link
+                except OSError:
+                    # The original path can still work on short layouts; never select a different browser.
+                    pass
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = browsers
+        try:
+            yield
+        finally:
+            if previous is None:
+                os.environ.pop("PLAYWRIGHT_BROWSERS_PATH", None)
+            else:
+                os.environ["PLAYWRIGHT_BROWSERS_PATH"] = previous
+
+
 def login(config, store, manual=False, cancel_event=None, progress_callback=None, *,
           opener_factory=None, context_setup=None):
     def check_cancelled():
@@ -378,30 +409,27 @@ def login(config, store, manual=False, cancel_event=None, progress_callback=None
         from playwright.sync_api import Error as PlaywrightError, sync_playwright
     except ImportError:
         if getattr(sys, "frozen", False):
-            raise SyncError("桌面后端缺少 Playwright 登录组件，请更新或重新构建桌面应用。") from None
+            raise SyncError("插件缺少内置登录组件，请重新安装 eLearning 插件。", code="browser_missing") from None
         raise SyncError("缺少 Playwright 登录组件，请在当前运行后端的 Python 环境执行 python -m pip install -r requirements.txt 后重启。") from None
     base = config["base_url"].rstrip("/")
     host = urllib.parse.urlparse(base).hostname
     LOGGER.info("即将打开浏览器，请在窗口中登录。" if manual else
           "正在使用本地 eLearning 设置登录。")
-    _apply_browsers_path_env()
     with sync_playwright() as p:
         stage = "打开登录页面"
         launch_options = {"timeout": 5000} if cancel_event is not None else {}
         proxy = urllib.request.getproxies().get("https")
         if proxy and not urllib.request.proxy_bypass(host):
             launch_options["proxy"] = {"server": proxy}
-        # Use an isolated browser profile; never read the user's everyday cookies.
-        for channel in ("msedge", "chrome", None):
-            try:
-                browser = p.chromium.launch(**({"channel": channel} if channel else {}),
-                                            headless=not manual, chromium_sandbox=True, **launch_options)
-                break
-            except Exception:
-                check_cancelled()
-        else:
-            raise SyncError("无法打开浏览器，请安装 Edge、Chrome 或 Playwright Chromium。",
-                            code="browser_unavailable") from None
+        try:
+            browser = p.chromium.launch(headless=not manual, chromium_sandbox=True, **launch_options)
+        except Exception as error:
+            check_cancelled()
+            if "Executable doesn't exist at " in str(error):
+                message = ("插件缺少内置登录浏览器，请重新安装 eLearning 插件。" if getattr(sys, "frozen", False)
+                           else "缺少登录浏览器，请在当前 Python 环境执行 python -m playwright install chromium。")
+                raise SyncError(message, code="browser_missing") from None
+            raise SyncError("无法启动登录浏览器，请检查系统的浏览器运行权限后重试。", code="browser_unavailable") from None
         try:
             check_cancelled()
             context = browser.new_context()

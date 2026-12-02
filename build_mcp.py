@@ -13,6 +13,12 @@ if __name__ == "__main__":
     args = parser.parse_args()
     root = Path(__file__).resolve().parent
     build = args.build_dir.resolve() if args.build_dir else root / "build"
+    build_env = {**os.environ, "PYINSTALLER_CONFIG_DIR": str(build / "cache")}
+    if os.name == "nt":
+        # A venv based on Conda borrows extension DLLs from the base interpreter.
+        dll_dir = Path(sys.base_prefix) / "Library" / "bin"
+        if dll_dir.is_dir():
+            build_env["PATH"] = os.pathsep.join((str(dll_dir), build_env.get("PATH", "")))
     subprocess.run(
         [
             sys.executable,
@@ -47,5 +53,5 @@ if __name__ == "__main__":
         ],
         check=True,
         cwd=root,
-        env={**os.environ, "PYINSTALLER_CONFIG_DIR": str(build / "cache")},
+        env=build_env,
     )

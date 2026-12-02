@@ -14,6 +14,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations, Request, Result
 from . import __version__
+from .client import bundled_browser_environment
 from .service import ElearningService
 from .errors import DownloadSizeMismatch
 
@@ -179,7 +180,8 @@ def create_server(data_dir, legacy_dir=None, user_id="local-default", *, hosted_
             # Only fixed categories cross the process boundary, never raw browser errors or SSO URLs.
             messages = {
                 'login_required': '学校登录状态无效，请重新登录。',
-                'browser_unavailable': '无法启动登录浏览器，请安装 Edge、Chrome 或 Chromium。',
+                'browser_unavailable': '无法启动登录浏览器，请检查系统的浏览器运行权限后重试。',
+                'browser_missing': '插件缺少内置登录浏览器，请重新安装 eLearning 插件。',
                 'network_error': '无法连接学校服务，请检查网络或校园网连接。',
                 'network_dns_error': '学校或文件服务器的网络 DNS 解析失败。请检查实际访问域名的 DNS、代理及校园网连接，不要修改审批策略。',
                 'network_tls_error': '连接学校或下载服务器时 TLS 验证失败。请检查系统时间、证书及代理，不要关闭证书验证或修改审批策略。',
@@ -236,8 +238,9 @@ async def main():
     parser.add_argument('--dsh-credentials', action='store_true', help='由 DSH 提供凭据，仅在内存中保存登录状态，提供查询、下载与作业文件提交')
     args = parser.parse_args()
     server = create_server(args.data_dir, args.legacy_dir, args.user_id, hosted_connector=args.hosted_connector, dsh_credentials=args.dsh_credentials)
-    async with stdio_server() as (read, write):
-        await server.run(read, write, server.create_initialization_options())
+    with bundled_browser_environment():
+        async with stdio_server() as (read, write):
+            await server.run(read, write, server.create_initialization_options())
 
 
 def cli():
