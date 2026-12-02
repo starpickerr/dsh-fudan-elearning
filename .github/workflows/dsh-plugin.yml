@@ -27,7 +27,7 @@ jobs:
           path: dsh-fudan-elearning
       - uses: actions/checkout@v7
         with:
-          repository: starpickerr/Alcor
+          repository: starpickerr/dsh-alcor-secretary
           ref: 794e817a3f8bd7e9d0f129729c482508e70f04d2
           path: Alcor
           persist-credentials: false
