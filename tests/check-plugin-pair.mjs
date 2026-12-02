@@ -5,6 +5,7 @@ import { existsSync } from 'node:fs'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { ensureRuntime } from '../plugin/src/runtime-cache.js'
 
 const plugin = resolve(import.meta.dirname, '../plugin')
 const { name, version } = JSON.parse(await readFile(join(plugin, 'package.json')))
@@ -31,10 +32,22 @@ try {
   assert.deepEqual(manifest.optionalDependencies, { [name + '-' + target]: version, [name + '-' + other]: version })
   assert(!manifest.private && manifest.dsh.bundle && !existsSync(join(wrapper, 'server')))
   assert(!existsSync(wrapper + '-' + other))
-  const server = join(wrapper + '-' + target, 'server')
+  // npm's unpackedSize is what the mirror limits, not the size of the outer .tgz.
+  for (const file of [archive(''), archive('-' + target)]) {
+    const output = execFileSync(process.execPath,
+      [process.env.npm_execpath, 'pack', '--dry-run', '--ignore-scripts', '--json', file], { cwd: temporary })
+    const [packed] = JSON.parse(output)
+    assert(packed.unpackedSize <= 240 * 1024 ** 2, `${packed.id}: ${packed.unpackedSize} exceeds 240 MiB`)
+  }
+  const component = wrapper + '-' + target
+  assert(!existsSync(join(component, 'server')), 'The platform package must not also ship the loose runtime')
+  const server = await ensureRuntime(component, temporary, target)
   assert.equal(JSON.parse(await readFile(join(server, 'platform.json'))).target, target)
-  const { binary } = JSON.parse(await readFile(join(server, 'source.json')))
-  execFileSync(join(server, binary + (process.platform === 'win32' ? '.exe' : '')), ['--help'], { timeout: 60000 })
+  const source = JSON.parse(await readFile(join(server, 'source.json')))
+  assert.deepEqual(source, JSON.parse(await readFile(join(plugin, 'source-lock.json'))))
+  const venv = resolve(plugin, '../.venv', process.platform === 'win32' ? 'Scripts/python.exe' : 'bin/python')
+  const python = process.env.DSH_SOURCE_PYTHON || (existsSync(venv) ? venv : 'python')
+  execFileSync(python, [join(import.meta.dirname, 'check_packaged_browser.py'), server], { stdio: 'inherit' })
 } finally {
   await rm(temporary, { recursive: true, force: true })
 }

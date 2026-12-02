@@ -1,6 +1,6 @@
 {
   "name": "@starpickerr/dsh-fudan-elearning",
-  "version": "0.2.5",
+  "version": "0.2.6",
   "description": "复旦 eLearning连接，使用 DSH 原生凭据",
   "type": "module",
   "license": "MIT",
@@ -43,6 +43,7 @@
     }
   },
   "dependencies": {
+    "tar": "8.1.0",
     "zod": "4.6.7"
   },
   "peerDependencies": {

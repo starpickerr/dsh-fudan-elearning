@@ -52,19 +52,14 @@ jobs:
           "$python_exe" -m pip install PyInstaller==6.22.3
           npm ci --prefix plugin --ignore-scripts
         shell: bash
-      - name: Package the native plugin
+      - name: Build and verify the offline npm plugin
         working-directory: dsh-fudan-elearning/plugin
+        shell: bash
         run: |
+          node --test ../tests/runtime-cache.test.mjs
           npm run pack:public
           npm run pack:platform
           npm run test:pack
-      - name: Verify the packaged browser offline
-        shell: bash
-        run: |
-          python_exe=.venv/bin/python
-          if [[ "$RUNNER_OS" == Windows ]]; then python_exe=.venv/Scripts/python.exe; fi
-          target=$(node -p 'process.platform + "-" + process.arch')
-          "$python_exe" tests/check_packaged_browser.py plugin/*-"$target"-*.tgz
       - uses: actions/upload-artifact@v7
         with:
           name: dsh-plugin-${{ matrix.platform }}
