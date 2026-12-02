@@ -1,6 +1,7 @@
 """Launch the offline login browser from the npm tarball, not from the build tree."""
 import argparse
 import os
+import subprocess
 import tarfile
 import tempfile
 from pathlib import Path
@@ -13,10 +14,14 @@ def main():
     parser.add_argument("archive", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
-        prefix = "package/server/browsers/"
+        prefix = "package/server/"
         with tarfile.open(args.archive, "r:gz") as archive:
             archive.extractall(folder, members=(m for m in archive if m.name.startswith(prefix)), filter="data")
-        cache = Path(folder, prefix)
+        server = Path(folder, prefix)
+        binary = server / ("elearning-mcp.exe" if os.name == "nt" else "elearning-mcp")
+        clean_env = {k: v for k, v in os.environ.items() if k.upper() in {"SYSTEMROOT", "TEMP", "TMP", "HOME"}}
+        subprocess.run([str(binary), "--help"], check=True, env=clean_env, timeout=60, stdout=subprocess.DEVNULL)
+        cache = server / "browsers"
         if not cache.is_dir():
             raise RuntimeError("The plugin archive does not include the login browser.")
         os.environ["PLAYWRIGHT_BROWSERS_PATH"] = str(cache)
