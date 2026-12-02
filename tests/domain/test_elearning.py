@@ -2,6 +2,7 @@ import io
 import http.client
 import json
 import os
+import sys
 import threading
 import time
 import urllib.error
@@ -607,7 +608,7 @@ def test_briefing_source_never_downloads_with_legacy_auto_sync_setting(config_pa
     canvas.open.assert_not_called()
 
 
-def test_login_uses_edge_and_accepts_english_sso_button(config_path):
+def test_login_uses_chromium_and_accepts_english_sso_button(config_path):
     browser = Mock()
     context = browser.new_context.return_value
     page = context.new_page.return_value
@@ -623,33 +624,59 @@ def test_login_uses_edge_and_accepts_english_sso_button(config_path):
          patch.object(client, "Canvas", return_value=verified), \
          patch.object(ElearningStore, "save_session"):
         client.login(config(), settings.store())
-    assert playwright.__enter__.return_value.chromium.launch.call_args.kwargs["channel"] == "msedge"
+    assert playwright.__enter__.return_value.chromium.launch.call_args.kwargs.get("channel") is None
     name = page.get_by_role.call_args.kwargs["name"]
     for label in ("登录", "Sign in", "Log in", "Login"):
         assert name.fullmatch(label)
     browser.close.assert_called_once()
 
 
-def test_login_falls_back_from_edge_to_chrome_then_chromium(config_path):
+@pytest.mark.parametrize('manual', [False, True])
+def test_login_uses_playwright_default_for_automatic_and_interactive_login(config_path, manual):
     browser = Mock()
     browser.new_context.return_value.cookies.return_value = []
     page = browser.new_context.return_value.new_page.return_value
-    page.url = "https://id.fudan.edu.cn/login"
+    page.url = BASE if manual else "https://id.fudan.edu.cn/login"
     page.wait_for_timeout.side_effect = lambda _: setattr(page, "url", BASE)
     page.is_closed.return_value = False
     playwright = MagicMock()
     launch = playwright.__enter__.return_value.chromium.launch
-    launch.side_effect = [RuntimeError('Edge absent'), RuntimeError('Chrome absent'), browser]
+    launch.return_value = browser
     verified = Mock()
     verified.get.return_value = ({"id": 7}, None)
     with patch("playwright.sync_api.sync_playwright", return_value=playwright), \
          patch.object(client, "Canvas", return_value=verified), \
          patch.object(ElearningStore, "save_session"):
+        client.login(config(), settings.store(), manual=manual)
+    launch.assert_called_once()
+    options = launch.call_args.kwargs
+    assert 'channel' not in options and options['headless'] is (not manual)
+    assert options['chromium_sandbox'] is True
+
+
+@pytest.mark.parametrize('frozen', [True, False])
+@pytest.mark.parametrize('explicit_cache', [None, 'custom-test-cache'])
+def test_packaged_login_uses_adjacent_browsers_and_source_keeps_standard_cache(
+        config_path, tmp_path, monkeypatch, frozen, explicit_cache):
+    monkeypatch.setattr(client, 'sys', Mock(wraps=sys, frozen=frozen, executable=str(tmp_path / 'app' / 'elearning-mcp')))
+    monkeypatch.setenv('STELLA_DATA_DIR', str(tmp_path / 'unrelated-profile'))
+    if explicit_cache is None:
+        monkeypatch.delenv('PLAYWRIGHT_BROWSERS_PATH', raising=False)
+    else:
+        monkeypatch.setenv('PLAYWRIGHT_BROWSERS_PATH', explicit_cache)
+    playwright = MagicMock()
+    launch = playwright.__enter__.return_value.chromium.launch
+    launch.side_effect = RuntimeError("Executable doesn't exist at private-path")
+    with patch('playwright.sync_api.sync_playwright', return_value=playwright), pytest.raises(SyncError) as error:
         client.login(config(), settings.store())
-    assert [call.kwargs.get('channel') for call in launch.call_args_list] == ['msedge', 'chrome', None]
+    launch.assert_called_once()
+    assert 'channel' not in launch.call_args.kwargs
+    assert error.value.code == 'browser_missing' and 'private-path' not in str(error.value)
+    assert '重新安装' in str(error.value) if frozen else 'playwright install' in str(error.value)
+    assert os.getenv('PLAYWRIGHT_BROWSERS_PATH') == (str(tmp_path / 'app' / 'browsers') if frozen else explicit_cache)
 
 
-def test_missing_browser_has_distinct_code_and_network_errors_survive_auto_login(config_path):
+def test_browser_launch_failure_has_distinct_code_and_network_errors_survive_auto_login(config_path):
     playwright = MagicMock()
     playwright.__enter__.return_value.chromium.launch.side_effect = RuntimeError('private path')
     with patch("playwright.sync_api.sync_playwright", return_value=playwright):
