@@ -1,6 +1,6 @@
 {
   "name": "@alcor/elearning",
-  "version": "0.2.2",
+  "version": "0.2.3",
   "description": "复旦 eLearning连接，使用 DSH 原生凭据",
   "type": "module",
   "license": "MIT",

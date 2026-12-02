@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: starpickerr/Alcor
-          ref: 8b7468adcb9f2aa30dd720f4f67be2d7af564351
+          ref: a629cc639f0e9d7be6135d0927d622adc6ab9fe7
           path: Alcor
           persist-credentials: false
       - uses: actions/setup-python@v7

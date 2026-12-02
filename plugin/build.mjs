@@ -64,6 +64,14 @@ try {
     // npm archives omit symlinks, including PyInstaller's linked runtime libraries.
     await cp(join(stage, source.binary), server, { recursive: true, dereference: true })
   }
+  // A clean staging cache pins the shell to this driver, never to the packager's browser.
+  const browsers = join(stage, 'browsers')
+  execFileSync(python, ['-m', 'playwright', 'install', '--only-shell', 'chromium'], {
+    stdio: 'inherit', env: { ...process.env, PLAYWRIGHT_BROWSERS_PATH: browsers },
+  })
+  const [shell] = (await readdir(browsers)).filter(name => /^chromium_headless_shell-\d+$/.test(name))
+  if (!shell) throw new Error('Playwright did not install its Chromium headless shell.')
+  await cp(join(browsers, shell), join(server, 'browsers', shell), { recursive: true })
   await writeFile(join(server, 'source.json'), JSON.stringify(source, null, 2) + '\n')
   await writeFile(join(server, 'platform.json'), JSON.stringify({ target }) + '\n')
   await mkdir(join(server, 'licenses'), { recursive: true })

@@ -3,13 +3,13 @@
   "module": "elearning_mcp",
   "package": "alcor-elearning",
   "binary": "elearning-mcp",
-  "version": "1.0.14",
-  "sourceSha256": "511d274145f74da19f3921beec82c6cefb6ab5a6d19fdb4fb84d38702096fce9",
+  "version": "1.0.15",
+  "sourceSha256": "204a10b6803a526110288c17de01a9a4f36d20824a57b5e447922b064fe521e3",
   "dependencies": {
     "mcp": "1.30.0",
     "PyInstaller": "6.22.3",
-    "playwright": "1.52.0",
+    "playwright": "1.65.3",
     "certifi": "2026.10.23"
   },
-  "sourceRevision": "0bbec931214dd95639db7714ee686e30ab6b2b1b"
+  "sourceRevision": "2fdfedaa41898180682fc88aa3fefe1a1f5e0087"
 }
