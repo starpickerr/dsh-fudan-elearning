@@ -18,3 +18,5 @@ npm run pack:platform
 ```
 
 仓库中的构建清单设为 private；只发布上述命令输出的归档，不从源码目录直接发布。维护者在 Apple Silicon 与 Windows x64 分别构建平台包，在 npm 公开发布两个精确版本的平台包后，再发布一份通用插件包。离线测试可用 `npm run pack:local -- /absolute/output` 生成带服务的单平台归档（不可发布）。
+
+从 0.2.6 起，平台包把冻结服务和配套的 Chromium 一起放在 `server.tar.gz` 中，构建按 npm 的实际解包大小限制在 240 MiB 以内。首次启用时插件在当前 Profile 缓存中校验并展开这份归档，重启复用同一版本。无需安装脚本、联网下载浏览器或更改更新源；缓存与账号数据分开存放。
