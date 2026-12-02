@@ -14,6 +14,7 @@ from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, TextContent, Tool, ToolAnnotations, Request, Result
 from . import __version__
+from .client import bundled_browser_environment
 from .service import ElearningService
 from .errors import DownloadSizeMismatch
 
@@ -237,8 +238,9 @@ async def main():
     parser.add_argument('--dsh-credentials', action='store_true', help='由 DSH 提供凭据，仅在内存中保存登录状态，提供查询、下载与作业文件提交')
     args = parser.parse_args()
     server = create_server(args.data_dir, args.legacy_dir, args.user_id, hosted_connector=args.hosted_connector, dsh_credentials=args.dsh_credentials)
-    async with stdio_server() as (read, write):
-        await server.run(read, write, server.create_initialization_options())
+    with bundled_browser_environment():
+        async with stdio_server() as (read, write):
+            await server.run(read, write, server.create_initialization_options())
 
 
 def cli():

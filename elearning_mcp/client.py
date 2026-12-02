@@ -1,4 +1,5 @@
 """Canvas API、网络请求与浏览器登录。"""
+from contextlib import ExitStack, contextmanager
 import http.cookiejar
 import http.client
 import ipaddress
@@ -11,6 +12,7 @@ import socket
 import ssl
 import mimetypes
 import time
+import tempfile
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -359,6 +361,42 @@ def ensure_login(config, store, cancel_event=None, progress_callback=None):
     return canvas
 
 
+@contextmanager
+def bundled_browser_environment():
+    """Configure the frozen MCP's own browser before any RPC worker starts."""
+    if not getattr(sys, "frozen", False):
+        yield
+        return
+    browsers = os.path.join(os.path.dirname(sys.executable), "browsers")
+    previous = os.environ.get("PLAYWRIGHT_BROWSERS_PATH")
+    with ExitStack() as resources:
+        # Reserve 100 UTF-16 units for the versioned shell and ICU files under the browser root.
+        if sys.platform == "win32" and len(browsers.encode("utf-16-le")) // 2 >= 160 and os.path.isdir(browsers):
+            import _winapi
+
+            # CreateJunction adds its own NT namespace prefix and cannot target a network share.
+            target = browsers.removeprefix("\\\\?\\")
+            if not target.startswith(("\\\\", "UNC\\")):
+                try:
+                    # A sibling of _MEIPASS: the one-file bootloader follows junctions inside its extraction tree.
+                    folder = resources.enter_context(tempfile.TemporaryDirectory(prefix="el-", dir=os.path.dirname(sys._MEIPASS)))
+                    link = os.path.join(folder, "b")
+                    _winapi.CreateJunction(target, link)
+                    resources.callback(os.rmdir, link)
+                    browsers = link
+                except OSError:
+                    # The original path can still work on short layouts; never select a different browser.
+                    pass
+        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = browsers
+        try:
+            yield
+        finally:
+            if previous is None:
+                os.environ.pop("PLAYWRIGHT_BROWSERS_PATH", None)
+            else:
+                os.environ["PLAYWRIGHT_BROWSERS_PATH"] = previous
+
+
 def login(config, store, manual=False, cancel_event=None, progress_callback=None, *,
           opener_factory=None, context_setup=None):
     def check_cancelled():
@@ -377,9 +415,6 @@ def login(config, store, manual=False, cancel_event=None, progress_callback=None
     host = urllib.parse.urlparse(base).hostname
     LOGGER.info("即将打开浏览器，请在窗口中登录。" if manual else
           "正在使用本地 eLearning 设置登录。")
-    if getattr(sys, "frozen", False):
-        # Both the macOS directory build and the Windows one-file build ship browsers next to the executable.
-        os.environ["PLAYWRIGHT_BROWSERS_PATH"] = os.path.join(os.path.dirname(sys.executable), "browsers")
     with sync_playwright() as p:
         stage = "打开登录页面"
         launch_options = {"timeout": 5000} if cancel_event is not None else {}

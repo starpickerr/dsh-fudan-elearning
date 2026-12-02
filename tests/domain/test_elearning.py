@@ -2,6 +2,7 @@ import io
 import http.client
 import json
 import os
+from pathlib import Path
 import sys
 import threading
 import time
@@ -667,13 +668,55 @@ def test_packaged_login_uses_adjacent_browsers_and_source_keeps_standard_cache(
     playwright = MagicMock()
     launch = playwright.__enter__.return_value.chromium.launch
     launch.side_effect = RuntimeError("Executable doesn't exist at private-path")
-    with patch('playwright.sync_api.sync_playwright', return_value=playwright), pytest.raises(SyncError) as error:
-        client.login(config(), settings.store())
+    with client.bundled_browser_environment():
+        with patch('playwright.sync_api.sync_playwright', return_value=playwright), pytest.raises(SyncError) as error:
+            client.login(config(), settings.store())
+        expected = str(tmp_path / 'app' / 'browsers') if frozen else explicit_cache
+        assert os.getenv('PLAYWRIGHT_BROWSERS_PATH') == expected
     launch.assert_called_once()
     assert 'channel' not in launch.call_args.kwargs
     assert error.value.code == 'browser_missing' and 'private-path' not in str(error.value)
     assert '重新安装' in str(error.value) if frozen else 'playwright install' in str(error.value)
-    assert os.getenv('PLAYWRIGHT_BROWSERS_PATH') == (str(tmp_path / 'app' / 'browsers') if frozen else explicit_cache)
+    assert os.getenv('PLAYWRIGHT_BROWSERS_PATH') == explicit_cache
+
+
+def test_deep_windows_browser_path_uses_process_scoped_external_junction(tmp_path, monkeypatch):
+    extraction = tmp_path / '_MEI123'
+    extraction.mkdir()
+    deep = tmp_path / ('a' * 84) / ('b' * 84) / 'server'
+    target = deep / 'browsers'
+    target.mkdir(parents=True)
+    canary = target / 'keep'
+    canary.write_bytes(b'keep')
+    monkeypatch.setattr(client, 'sys', Mock(platform='win32', executable=str(deep / 'elearning-mcp.exe'),
+                                             frozen=True, _MEIPASS=str(extraction)))
+    made = []
+    def create_junction(src, dst):
+        assert Path(src).samefile(target)
+        made.append(Path(dst))
+        if os.name == 'nt':
+            link_directory(Path(dst), Path(src))
+        else:
+            # POSIX rmdir does not unlink directory symlinks the way Win32 removes junctions.
+            Path(dst).mkdir()
+    if os.name == 'nt':
+        import _winapi
+        real_create = _winapi.CreateJunction
+        def create_junction(src, dst):
+            made.append(Path(dst))
+            real_create(src, dst)
+    monkeypatch.setitem(sys.modules, '_winapi', Mock(CreateJunction=create_junction))
+    monkeypatch.setenv('PLAYWRIGHT_BROWSERS_PATH', 'original')
+    with client.bundled_browser_environment():
+        path = Path(os.environ['PLAYWRIGHT_BROWSERS_PATH'])
+        assert made == [path] and not path.is_relative_to(extraction)
+        assert path.parent.parent.samefile(extraction.parent)
+        if os.name == 'nt':
+            assert (path / 'keep').read_bytes() == b'keep'
+    assert not path.exists() and not path.parent.exists()
+    assert canary.read_bytes() == b'keep'
+    assert os.environ['PLAYWRIGHT_BROWSERS_PATH'] == 'original'
+
 
 
 def test_browser_launch_failure_has_distinct_code_and_network_errors_survive_auto_login(config_path):
