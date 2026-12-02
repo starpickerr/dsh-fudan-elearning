@@ -5,7 +5,7 @@ import z from '@deepseek-ai/schemastery'
 import { z as schema } from 'zod'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
-import { checkMessages } from '../../../Alcor/packages/alcor-plugin-info/src/elearning-status.js'
+import { checkMessages } from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/elearning-status.js'
 
 export const accountKey = credentialKey('alcor-elearning', 'account')
 export const accountSchema = schema.object({ username: schema.string().trim().min(1).max(160), password: schema.string().min(1).max(4096) }).strict()

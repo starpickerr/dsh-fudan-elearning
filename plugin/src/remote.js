@@ -1,4 +1,4 @@
-import { checkMessages } from '../../../Alcor/packages/alcor-plugin-info/src/elearning-status.js'
+import { checkMessages } from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/elearning-status.js'
 import { z } from 'zod'
 import { createTypertRemoteInfo } from '@deepseek-ai/dsh-typert-protocol/remote-info'
 

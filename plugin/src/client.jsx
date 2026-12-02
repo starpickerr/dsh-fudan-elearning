@@ -1,10 +1,10 @@
-import {withModeView} from '../../../Alcor/packages/alcor-plugin-info/src/mode-view.jsx'
-import noticeStyle from '../../../Alcor/packages/alcor-plugin-info/src/notice.css'
+import {withModeView} from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/mode-view.jsx'
+import noticeStyle from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/notice.css'
 import React from 'react'
 import { remote } from './remote.js'
 import { SchoolConnection } from './connection-settings.jsx'
-import style from '../../../Alcor/packages/alcor-plugin-info/src/source-settings.css'
-import connectionStyle from '../../../Alcor/packages/alcor-plugin-info/src/connection-settings.css'
+import style from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/source-settings.css'
+import connectionStyle from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/connection-settings.css'
 
 export const inject = ['configForms', 'slots', 'remote']
 function Settings({ api, view }) {

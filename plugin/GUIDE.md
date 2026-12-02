@@ -6,7 +6,7 @@
 
 公共包上线后，在 DSH「添加插件」输入 `@starpickerr/dsh-fudan-elearning`。包管理器会按系统选择组件，不需手动下载对应归档。已安装旧包 `@alcor/elearning` 时，在同一 Profile 先停用旧包再添加新包；不要同时启用两者。新包沿用原业务目录和凭据键，不是旧包详情中的直接更新。
 
-独立 MCP 服务的用法见本仓根 README。构建插件时将 Alcor 产品仓克隆到相邻的 `Alcor/` 目录，或将 `ALCOR_SOURCE` 指向 Alcor 检出目录。使用 Python 3.12 的 Conda 环境或本仓 `.venv`，从本仓根目录运行：
+独立 MCP 服务的用法见本仓根 README。构建插件时将 Alcor 产品仓克隆到相邻的 `dsh-alcor-secretary/` 目录，或将 `ALCOR_SOURCE` 指向 Alcor 检出目录。使用 Python 3.12 的 Conda 环境或本仓 `.venv`，从本仓根目录运行：
 
 ```text
 python -m pip install --require-hashes -r requirements.lock

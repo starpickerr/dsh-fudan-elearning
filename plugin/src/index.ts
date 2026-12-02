@@ -1,5 +1,5 @@
-import {modeConfig,guardSource} from '../../../Alcor/packages/alcor-plugin-info/src/host-policy.js'
-import { registerBundledSkills } from '../../../Alcor/packages/alcor-organizer/src/skills.js'
+import {modeConfig,guardSource} from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/host-policy.js'
+import { registerBundledSkills } from '../../../dsh-alcor-secretary/packages/dsh-alcor-organizer/src/skills.js'
 import { fileURLToPath } from 'node:url'
 import { existsSync } from 'node:fs'
 import { readFile } from 'node:fs/promises'
@@ -10,7 +10,7 @@ import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
 import Elearning, { checkConnection } from './elearning.js'
 import { remote, schemas } from './remote.js'
 import { ensureRuntime } from './runtime-cache.js'
-import { initializeProfile } from '../../../Alcor/packages/alcor-organizer/src/profile-migration.js'
+import { initializeProfile } from '../../../dsh-alcor-secretary/packages/dsh-alcor-organizer/src/profile-migration.js'
 
 class SchoolRemote extends TypertRemoteService {
   static inject = ['typert', 'alcorElearning']

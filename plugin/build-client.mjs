@@ -5,12 +5,12 @@ import { build } from 'esbuild'
 const directory = import.meta.dirname
 const repo = join(directory, '..')
 const manifest = JSON.parse(await readFile(join(directory, 'package.json'), 'utf8'))
-const alcor = process.env.ALCOR_SOURCE ? resolve(process.env.ALCOR_SOURCE) : resolve(repo, '../Alcor')
+const alcor = process.env.ALCOR_SOURCE ? resolve(process.env.ALCOR_SOURCE) : resolve(repo, '../dsh-alcor-secretary')
 const sharedSources = {
   name: 'alcor-shared-sources',
   setup(build) {
-    build.onResolve({ filter: /^\.\.\/\.\.\/\.\.\/Alcor\// }, ({ path }) => ({
-      path: join(alcor, path.slice('../../../Alcor/'.length)),
+    build.onResolve({ filter: /^\.\.\/\.\.\/\.\.\/dsh-alcor-secretary\// }, ({ path }) => ({
+      path: join(alcor, path.slice('../../../dsh-alcor-secretary/'.length)),
     }))
   },
 }

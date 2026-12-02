@@ -1,8 +1,8 @@
-import { Notice } from '../../../Alcor/packages/alcor-plugin-info/src/notice.jsx'
-import { Field } from '../../../Alcor/packages/alcor-plugin-info/src/field.jsx'
+import { Notice } from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/notice.jsx'
+import { Field } from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/field.jsx'
 import React, { useEffect, useState } from 'react'
 import { Button, Input } from '@deepseek-ai/dsh-client-ui-primitives'
-import { checkMessage } from '../../../Alcor/packages/alcor-plugin-info/src/elearning-status.js'
+import { checkMessage } from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/elearning-status.js'
 
 const unwrap = async promise => { const result = await promise; if (!result.ok) throw new Error(result.error?.message || '操作失败，请重试。'); return result.value }
 
