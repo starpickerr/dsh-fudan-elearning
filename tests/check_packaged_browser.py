@@ -20,7 +20,8 @@ def main():
         server = Path(folder, prefix)
         binary = server / ("elearning-mcp.exe" if os.name == "nt" else "elearning-mcp")
         clean_env = {k: v for k, v in os.environ.items() if k.upper() in {"SYSTEMROOT", "TEMP", "TMP", "HOME"}}
-        subprocess.run([str(binary), "--help"], check=True, env=clean_env, timeout=60, stdout=subprocess.DEVNULL)
+        help_text = subprocess.check_output([str(binary), "--help"], env=clean_env, timeout=60).decode("utf-8")
+        assert "由 DSH 提供凭据" in help_text, "Packaged CLI did not return UTF-8 help in a pipe."
         cache = server / "browsers"
         if not cache.is_dir():
             raise RuntimeError("The plugin archive does not include the login browser.")
