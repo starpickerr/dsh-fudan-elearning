@@ -683,7 +683,9 @@ def test_packaged_login_uses_adjacent_browsers_and_source_keeps_standard_cache(
 def test_deep_windows_browser_path_uses_process_scoped_external_junction(tmp_path, monkeypatch):
     extraction = tmp_path / '_MEI123'
     extraction.mkdir()
-    deep = tmp_path / ('a' * 84) / ('b' * 84) / 'server'
+    # Exercise a long browser resource path without making the fixture itself require long-path I/O.
+    padding = max(1, 180 - len(str(tmp_path).encode('utf-16-le')) // 2)
+    deep = tmp_path / ('a' * padding) / 'server'
     target = deep / 'browsers'
     target.mkdir(parents=True)
     canary = target / 'keep'
