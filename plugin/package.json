@@ -1,6 +1,6 @@
 {
-  "name": "@alcor/elearning",
-  "version": "0.2.4",
+  "name": "@starpickerr/dsh-fudan-elearning",
+  "version": "0.2.5",
   "description": "复旦 eLearning连接，使用 DSH 原生凭据",
   "type": "module",
   "license": "MIT",
@@ -97,10 +97,15 @@
   "icon": "./icon.svg",
   "scripts": {
     "build": "node build.mjs",
-    "prepack": "npm run build"
+    "prepack": "npm run build",
+    "pack:platform": "node build.mjs platform",
+    "pack:local": "npm pack --pack-destination",
+    "pack:public": "node pack-public.mjs",
+    "test:pack": "node ../tests/check-plugin-pair.mjs"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-typert-protocol": "0.2.2-alpha.3",
     "esbuild": "0.27.0"
-  }
+  },
+  "private": true
 }
