@@ -1,5 +1,6 @@
 """Canvas API、网络请求与浏览器登录。"""
 from contextlib import ExitStack, contextmanager
+from functools import partial
 import http.cookiejar
 import http.client
 import ipaddress
@@ -21,25 +22,67 @@ from .errors import LoginRequired, SyncCancelled, SyncError
 from .utils import next_link
 
 LOGGER = logging.getLogger("stella.elearning")
+_SCHOOL_HOST = "elearning.fudan.edu.cn"
+_FAKE_IP = (ipaddress.ip_network('198.18.0.0/15'), ipaddress.ip_network('2001:2::/48'))
 
 
 def transfer_url(url, origin):
+    _transfer_address(url, origin)
+    return url
+
+
+def _public_address(address):
+    return address.is_global and not address.is_multicast
+
+
+def _public_dns(host):
+    # Send only the hostname, never a course URL or its signed query.
+    opener = urllib.request.build_opener(NoWriteRedirect())
+    for record_type in (1, 28):
+        query = urllib.parse.urlencode({'name': host, 'type': record_type})
+        request = urllib.request.Request(f'https://dns.alidns.com/resolve?{query}',
+                                         headers={'Accept': 'application/dns-json'})
+        with opener.open(request, timeout=5) as response:
+            payload = json.loads(response.read(16384))
+        if payload.get('Status') != 0:
+            raise ValueError('Public DNS lookup failed')
+        addresses = [ipaddress.ip_address(row['data']) for row in payload.get('Answer', [])
+                     if row.get('type') == record_type]
+        if addresses:
+            if not all(_public_address(address) and address.version == (4 if record_type == 1 else 6)
+                       for address in addresses):
+                raise ValueError('Public DNS did not return only public addresses')
+            return addresses[0]
+    raise ValueError('No public file address')
+
+
+def _transfer_address(url, origin, *, recover_download=False):
     parsed = urllib.parse.urlparse(url)
     if (parsed.scheme != 'https' or not parsed.hostname or parsed.username or parsed.password
             or parsed.fragment or parsed.port not in (None, 443)):
         raise SyncError('文件传输地址无效。', code='invalid_file')
     if parsed.netloc == origin:
-        return url
+        return None
+    host = parsed.hostname
     try:
-        addresses = socket.getaddrinfo(parsed.hostname, 443, type=socket.SOCK_STREAM)
+        addresses = [ipaddress.ip_address(row[4][0]) for row in
+                     socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)]
     except OSError:
         raise SyncError('无法解析文件服务器地址。', code='network_dns_error') from None
-    if any(ipaddress.ip_address(row[4][0]) in ipaddress.ip_network('198.18.0.0/15') for row in addresses
-           if ipaddress.ip_address(row[4][0]).version == 4):
-        raise SyncError('下载域名被解析到代理 Fake-IP 地址，请为该域名启用真实 DNS 解析。', code='proxy_dns_fake_ip')
-    if not addresses or any(not ipaddress.ip_address(row[4][0]).is_global for row in addresses):
-        raise SyncError('文件服务器不能位于本机或私有网络。', code='file_server_blocked')
-    return url
+    if addresses and all(_public_address(address) for address in addresses):
+        return None
+    fake = {address for address in addresses if any(address in network for network in _FAKE_IP)}
+    private = {address for address in addresses if not _public_address(address)} - fake
+    school = origin == _SCHOOL_HOST and host.rstrip('.').endswith('.fudan.edu.cn')
+    safe_hostname = re.fullmatch(r'(?=.{1,253}\.?$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}\.?', host)
+    if recover_download and safe_hostname and addresses and (school or (fake and not private)):
+        try:
+            return _public_dns(host)
+        except (OSError, ValueError, AttributeError, KeyError, TypeError, RecursionError):
+            pass
+    if fake and not private:
+        raise SyncError('下载域名被解析到代理 Fake-IP，未能确认可用的公网地址。', code='proxy_dns_fake_ip')
+    raise SyncError('文件服务器未提供可用的公网地址。', code='file_server_blocked')
 
 
 class NoWriteRedirect(urllib.request.HTTPRedirectHandler):
@@ -48,17 +91,59 @@ class NoWriteRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
+    def __init__(self, *, check_address=True):
+        self.check_address = check_address
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         if urllib.parse.urlparse(newurl).scheme != "https":
             raise SyncError("服务器返回了非 HTTPS 跳转，已停止请求。")
         redirect = super().redirect_request(req, fp, code, msg, headers, newurl)
         # Never forward authentication headers to another host.
         if urllib.parse.urlparse(req.full_url).netloc != urllib.parse.urlparse(newurl).netloc:
-            transfer_url(newurl, urllib.parse.urlparse(req.full_url).netloc)
+            if self.check_address:
+                transfer_url(newurl, urllib.parse.urlparse(req.full_url).netloc)
             for header, _ in redirect.header_items():
                 if header.lower() in ('authorization', 'cookie', 'x-csrf-token'):
                     redirect.remove_header(header)
         return redirect
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    def __init__(self, host, *, address, **kwargs):
+        super().__init__(host, **kwargs)
+        self._address = address
+
+    def connect(self):
+        if self._tunnel_host:
+            super().connect()
+            return
+        self._create_connection = lambda endpoint, *args: socket.create_connection(
+            (str(self._address), endpoint[1]), *args)
+        super().connect()
+
+    def _tunnel(self):
+        # CONNECT must use the verified numeric address, while TLS still uses the original hostname.
+        hostname, headers = self._tunnel_host, self._tunnel_headers
+        authority = f'[{self._address}]' if self._address.version == 6 else str(self._address)
+        self._tunnel_host = str(self._address)
+        self._tunnel_headers = {key: value for key, value in headers.items() if key.lower() != 'host'}
+        self._tunnel_headers['Host'] = f'{authority}:{self._tunnel_port}'
+        try:
+            super()._tunnel()
+        finally:
+            self._tunnel_host, self._tunnel_headers = hostname, headers
+
+
+class _DownloadHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, origin):
+        super().__init__()
+        self.origin = origin
+
+    def https_open(self, request):
+        address = _transfer_address(request.full_url, self.origin, recover_download=True)
+        if address is None:
+            return super().https_open(request)
+        return self.do_open(partial(_PinnedHTTPSConnection, address=address), request)
 
 
 def cookie_matches_host(domain, host):
@@ -122,6 +207,10 @@ class Canvas:
         self.cookie_jar = jar
         self.opener = (self.opener_factory(jar, from_browser=from_browser) if self.opener_factory is not None else
                        urllib.request.build_opener(SafeRedirect(), urllib.request.HTTPCookieProcessor(jar)))
+        self.download_opener = (self.opener if self.opener_factory is not None else
+                                urllib.request.build_opener(SafeRedirect(check_address=False),
+                                                           urllib.request.HTTPCookieProcessor(jar),
+                                                           _DownloadHTTPSHandler(self.origin)))
 
     def _renew_login(self):
         self.check_cancelled()
@@ -169,8 +258,6 @@ class Canvas:
             raise SyncError("只允许 HTTPS 请求。")
         if api and parsed.netloc != self.origin:
             raise SyncError("接口分页地址不属于 elearning，已停止请求。")
-        if not api and self.opener_factory is None:
-            transfer_url(url, self.origin)
         headers = {"User-Agent": "FudanCourseSync/1.0", "Accept": "application/json" if api else "*/*"}
         if self.token and parsed.netloc == self.origin:
             headers["Authorization"] = "Bearer " + self.token
@@ -178,8 +265,9 @@ class Canvas:
             self.wait(self.interval)
             try:
                 # A cancelled agent must not hold its session behind a 60 s socket read.
-                response = self.opener.open(urllib.request.Request(url, headers=headers),
-                                            timeout=5 if self.cancel_event is not None else 60)
+                opener = self.opener if api else self.download_opener
+                response = opener.open(urllib.request.Request(url, headers=headers),
+                                       timeout=5 if self.cancel_event is not None else 60)
                 if self.cancel_event is not None and self.cancel_event.is_set():
                     response.close()
                     raise SyncCancelled("eLearning 读取已取消")

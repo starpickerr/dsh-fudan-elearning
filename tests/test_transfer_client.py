@@ -1,14 +1,17 @@
 import http.cookiejar
 import io
+import ipaddress
 import json
 import socket
 import ssl
 import unittest
+from email.message import Message
 from unittest.mock import Mock, patch
 import urllib.error
 import urllib.request
+from urllib.response import addinfourl
 
-from elearning_mcp.client import Canvas, SafeRedirect, transfer_url
+from elearning_mcp.client import Canvas, SafeRedirect, _DownloadHTTPSHandler, _PinnedHTTPSConnection, _public_dns, transfer_url
 from elearning_mcp.errors import SyncError
 
 BASE = 'https://elearning.fudan.edu.cn'
@@ -105,6 +108,7 @@ class ClientTest(unittest.TestCase):
     def test_transfer_dns_distinguishes_proxy_fake_ip_from_private_targets(self):
         for address, code in [('198.18.0.25', 'proxy_dns_fake_ip'),
                               ('198.19.255.254', 'proxy_dns_fake_ip'),
+                              ('2001:2::69', 'proxy_dns_fake_ip'),
                               ('127.0.0.1', 'file_server_blocked'),
                               ('10.0.0.1', 'file_server_blocked')]:
             with self.subTest(address=address), patch('socket.getaddrinfo',
@@ -116,6 +120,88 @@ class ClientTest(unittest.TestCase):
             with self.assertRaises(SyncError) as error:
                 transfer_url('https://files.example.com/file', self.client.origin)
             self.assertEqual(error.exception.code, 'network_dns_error')
+
+    def test_only_downloads_recover_fake_ip_or_school_split_dns(self):
+        handler = _DownloadHTTPSHandler(self.client.origin)
+        address = ipaddress.ip_address('93.184.216.34')
+        for host, fake in [('files.example.com', '198.18.0.25'),
+                           ('files.example.com', '2001:2::69'),
+                           ('files.fudan.edu.cn', '10.108.70.66')]:
+            request = urllib.request.Request(f'https://{host}/file?signature=private')
+            rows = [(0, 0, 0, '', (fake, 443))]
+            with self.subTest(host=host, answer=fake), patch('socket.getaddrinfo', return_value=rows), \
+                    patch('elearning_mcp.client._public_dns', return_value=address) as public_dns, \
+                    patch.object(handler, 'do_open') as connect:
+                handler.https_open(request)
+                self.assertEqual(connect.call_args.args[0].keywords, {'address': address})
+                public_dns.assert_called_once_with(host)
+        for addresses in [('10.0.0.1',), ('198.18.0.25', '127.0.0.1')]:
+            with patch('socket.getaddrinfo', return_value=[(0, 0, 0, '', (ip, 443)) for ip in addresses]), \
+                    patch('elearning_mcp.client._public_dns') as public_dns, self.assertRaises(SyncError) as caught:
+                handler.https_open(urllib.request.Request('https://files.example.com/file'))
+            self.assertEqual(caught.exception.code, 'file_server_blocked')
+            public_dns.assert_not_called()
+
+    def test_public_dns_uses_only_hostname_and_rejects_non_public_answers(self):
+        opener = Mock()
+        with patch('urllib.request.build_opener', return_value=opener):
+            opener.open.return_value = Response({'Status': 0, 'Answer': [{'type': 1, 'data': '93.184.216.34'}]})
+            self.assertEqual(str(_public_dns('files.example.com')), '93.184.216.34')
+            request = opener.open.call_args.args[0]
+            self.assertEqual(request.full_url, 'https://dns.alidns.com/resolve?name=files.example.com&type=1')
+            opener.open.return_value = Response({'Status': 0, 'Answer': [{'type': 1, 'data': '10.0.0.1'}]})
+            with self.assertRaises(ValueError):
+                _public_dns('files.example.com')
+
+    def test_download_redirect_recovers_without_forwarding_canvas_authentication(self):
+        handler = next(handler for handler in self.client.download_opener.handlers
+                       if isinstance(handler, _DownloadHTTPSHandler))
+        cdn = 'https://files.example.com/course?signature=fixture'
+        address = ipaddress.ip_address('93.184.216.34')
+
+        def reply(connection, request, **kwargs):
+            headers = Message()
+            if request.full_url == cdn:
+                self.assertEqual(connection.keywords['address'], address)
+                self.assertIsNone(request.get_header('Authorization'))
+                self.assertIsNone(request.get_header('Cookie'))
+                headers['Content-Type'] = 'application/pdf'
+                result = addinfourl(io.BytesIO(b'%PDF-fixture'), headers, cdn, 200)
+                result.msg = 'OK'
+                return result
+            self.assertEqual(request.get_header('Authorization'), 'Bearer synthetic-token')
+            headers['Location'] = cdn
+            result = addinfourl(io.BytesIO(), headers, request.full_url, 302)
+            result.msg = 'Found'
+            return result
+
+        with patch('socket.getaddrinfo', return_value=[(0, 0, 0, '', ('198.18.0.25', 443))]), \
+                patch('elearning_mcp.client._public_dns', return_value=address), \
+                patch.object(handler, 'do_open', side_effect=reply):
+            with self.client.open('/files/101/download', api=False) as response:
+                self.assertEqual(response.read(), b'%PDF-fixture')
+
+    def test_recovered_connections_pin_direct_or_proxy_but_keep_tls_hostname(self):
+        address = ipaddress.ip_address('93.184.216.34')
+        for proxy in (False, True):
+            context, connection = Mock(), Mock()
+            target = 'files.example.com'
+            actual = 'proxy.example.com' if proxy else target
+            client = _PinnedHTTPSConnection(actual, address=address, context=context)
+            if proxy:
+                client.set_tunnel(target, 443, {'Proxy-Authorization': 'synthetic'})
+            with patch('socket.create_connection', return_value=connection) as direct, \
+                    patch('http.client.HTTPSConnection._tunnel') as tunnel:
+                client._create_connection = direct
+                def connect_tunnel():
+                    self.assertEqual(client._tunnel_host, str(address))
+                    self.assertEqual(client._tunnel_headers['Host'], '93.184.216.34:443')
+                    self.assertEqual(client._tunnel_headers['Proxy-Authorization'], 'synthetic')
+                tunnel.side_effect = connect_tunnel
+                client.connect()
+            self.assertEqual(direct.call_args.args[0][0], actual if proxy else str(address))
+            self.assertEqual(tunnel.call_count, int(proxy))
+            context.wrap_socket.assert_called_once_with(connection, server_hostname=target)
 
     def test_read_failures_report_network_or_school_category(self):
         failures = [(urllib.error.URLError(socket.gaierror()), 'network_dns_error'),

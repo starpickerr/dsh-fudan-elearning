@@ -187,7 +187,7 @@ def create_server(data_dir, legacy_dir=None, user_id="local-default", *, hosted_
                 'network_tls_error': '连接学校或下载服务器时 TLS 验证失败。请检查系统时间、证书及代理，不要关闭证书验证或修改审批策略。',
                 'network_timeout': '连接学校或下载服务器超时。请检查网络、校园网或代理后再试，不要将超时解释为审批拒绝。',
                 'network_permission_denied': '操作系统拒绝了学校网络连接，请检查防火墙或系统网络权限；这不是 DSH 审批回执。',
-                'proxy_dns_fake_ip': '下载地址解析到了 198.18.0.0/15（常见于 Clash/TUN Fake-IP），被下载地址安全检查拦下。请将学校及实际下载域名加入代理 DNS 的 fake-ip-filter，使用真实 IP 解析后重试；无需开启 DSH 审批，也不能放行私网地址。',
+                'proxy_dns_fake_ip': '下载域名解析到了代理的 IPv4 或 IPv6 Fake-IP，未能取得可用的公网地址。请检查代理和公网 DNS 是否可达；这不是 DSH 审批拒绝。',
                 'file_server_blocked': '下载地址解析到了本机、私网或其他非公网地址，被下载地址安全检查拦下。请检查下载域名与 DNS；不要修改 DSH 审批策略或绕过地址检查。',
                 'local_file_error': '本地目标目录不可访问或文件写入失败。请检查绝对路径、父目录是否存在、目录是否为符号链接、系统目录权限及剩余空间；已有文件不会被覆盖，不要仅凭此错误认定需要开启 DSH 审批。',
                 'school_access_denied': '学校或文件服务器返回 HTTP 403，拒绝访问。请检查学校账号及文件访问权限；这是服务器拒绝，不是 DSH 审批拒绝。',
