@@ -63,6 +63,70 @@ class DshCredentialTest(unittest.TestCase):
 
 
 class DshWireTest(unittest.IsolatedAsyncioTestCase):
+    async def test_briefing_recovers_when_expired_canvas_session_redirects_to_fudan_sso(self):
+        root = Path(__file__).resolve().parents[1]
+        bootstrap = '''
+import asyncio
+from email.message import Message
+import io
+import json
+import urllib.parse
+from urllib.response import addinfourl
+from unittest.mock import patch
+
+from elearning_mcp.dsh_credentials import DshCredentialStore
+from elearning_mcp.server import main
+
+original = DshCredentialStore.from_raw
+
+def cookie(value):
+    return {'cookies': [{'name': 'canvas_session', 'value': value, 'domain': 'elearning.fudan.edu.cn'}]}
+
+def expired_store(root, raw):
+    store = original(root, raw)
+    store.save_session(store.load_settings(), cookie('expired'))
+    return store
+
+def https_open(handler, request):
+    assert request.host == 'elearning.fudan.edu.cn', 'API cookies must not reach SSO'
+    path = urllib.parse.urlsplit(request.full_url).path
+    headers = Message()
+    if request.get_header('Cookie') == 'canvas_session=expired':
+        headers['Location'] = 'https://id.fudan.edu.cn/ac/?synthetic-ticket'
+        reply = addinfourl(io.BytesIO(), headers, request.full_url, 302)
+        reply.msg = 'Found'
+        return reply
+    assert request.get_header('Cookie') == 'canvas_session=renewed'
+    assert path in ('/api/v1/users/self/profile', '/api/v1/courses'), path
+    headers['Content-Type'] = 'application/json'
+    reply = addinfourl(io.BytesIO(json.dumps({'id': 42} if path.endswith('/profile') else []).encode()),
+                       headers, request.full_url, 200)
+    reply.msg = 'OK'
+    return reply
+
+def renew(config, store, **kwargs):
+    assert store.load_session(config) == cookie('expired')
+    store.save_session(config, cookie('renewed'))
+
+with patch.object(DshCredentialStore, 'from_raw', side_effect=expired_store), \\
+     patch('urllib.request.getproxies', return_value={}), \\
+     patch('urllib.request.HTTPSHandler.https_open', new=https_open), \\
+     patch('socket.getaddrinfo', return_value=[(2, 1, 6, '', ('198.18.0.15', 443))]), \\
+     patch('elearning_mcp.client.login', new=renew):
+    asyncio.run(main())
+'''
+        with tempfile.TemporaryDirectory() as folder:
+            parameters = StdioServerParameters(command=sys.executable,
+                args=['-c', bootstrap, '--data-dir', folder, '--dsh-credentials'], cwd=str(root),
+                env={'ALCOR_ELEARNING_CREDENTIAL': json.dumps(ACCOUNT), 'PYTHONDONTWRITEBYTECODE': '1'})
+            async with stdio_client(parameters) as (read, write):
+                async with ClientSession(read, write) as session:
+                    await asyncio.wait_for(session.initialize(), timeout=10)
+                    result = await session.call_tool('fetch', {'since': '2026-01-01T00:00:00Z',
+                        'until': '2026-01-02T00:00:00Z', 'cursors': {}})
+                    self.assertFalse(result.isError, result.content)
+                    self.assertEqual(result.structuredContent['value']['status'], 'completed')
+
     async def test_query_transfer_tools_and_forged_admin_write_refusal(self):
         root = Path(__file__).resolve().parents[1]
         with tempfile.TemporaryDirectory() as folder:

@@ -4,7 +4,7 @@
   "package": "alcor-elearning",
   "binary": "elearning-mcp",
   "version": "1.0.17",
-  "sourceSha256": "88354fe7f84ae55c0f5541930cfb2c7598ca7e63229515a6f01df7ecd8e5b359",
+  "sourceSha256": "08c2f0c6229a30992150882d8177bf7f9434888e69baa779deb48e30ae0a70a3",
   "dependencies": {
     "mcp": "1.30.0",
     "PyInstaller": "6.22.3",

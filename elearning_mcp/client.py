@@ -23,6 +23,7 @@ from .utils import next_link
 
 LOGGER = logging.getLogger("stella.elearning")
 _SCHOOL_HOST = "elearning.fudan.edu.cn"
+_SSO_HOST = "id.fudan.edu.cn"
 _FAKE_IP = (ipaddress.ip_network('198.18.0.0/15'), ipaddress.ip_network('2001:2::/48'))
 
 
@@ -91,17 +92,24 @@ class NoWriteRedirect(urllib.request.HTTPRedirectHandler):
 
 
 class SafeRedirect(urllib.request.HTTPRedirectHandler):
-    def __init__(self, *, check_address=True):
+    def __init__(self, *, check_address=True, api_origin=None):
         self.check_address = check_address
+        self.api_origin = api_origin
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        if urllib.parse.urlparse(newurl).scheme != "https":
+        target = urllib.parse.urlparse(newurl)
+        if target.scheme != "https":
             raise SyncError("服务器返回了非 HTTPS 跳转，已停止请求。")
+        source = urllib.parse.urlparse(req.full_url)
+        if self.api_origin == source.netloc == _SCHOOL_HOST and target.netloc == _SSO_HOST:
+            # An expired Canvas API session goes through the browser login, not the file-address check.
+            fp.close()
+            raise LoginRequired("学校登录已失效，需要重新验证。")
         redirect = super().redirect_request(req, fp, code, msg, headers, newurl)
         # Never forward authentication headers to another host.
-        if urllib.parse.urlparse(req.full_url).netloc != urllib.parse.urlparse(newurl).netloc:
+        if source.netloc != target.netloc:
             if self.check_address:
-                transfer_url(newurl, urllib.parse.urlparse(req.full_url).netloc)
+                transfer_url(newurl, source.netloc)
             for header, _ in redirect.header_items():
                 if header.lower() in ('authorization', 'cookie', 'x-csrf-token'):
                     redirect.remove_header(header)
@@ -206,7 +214,8 @@ class Canvas:
             raise LoginRequired("登录状态中没有可用的 elearning Cookie，请重新登录。")
         self.cookie_jar = jar
         self.opener = (self.opener_factory(jar, from_browser=from_browser) if self.opener_factory is not None else
-                       urllib.request.build_opener(SafeRedirect(), urllib.request.HTTPCookieProcessor(jar)))
+                       urllib.request.build_opener(SafeRedirect(api_origin=self.origin),
+                                                   urllib.request.HTTPCookieProcessor(jar)))
         self.download_opener = (self.opener if self.opener_factory is not None else
                                 urllib.request.build_opener(SafeRedirect(check_address=False),
                                                            urllib.request.HTTPCookieProcessor(jar),
@@ -532,7 +541,7 @@ def login(config, store, manual=False, cancel_event=None, progress_callback=None
                     stage = "提交登录表单"
                     page.locator('#login-username').wait_for(state="visible", timeout=5000 if cancel_event is not None else 20000)
                     check_cancelled()
-                    if urllib.parse.urlparse(page.url).hostname != "id.fudan.edu.cn":
+                    if urllib.parse.urlparse(page.url).hostname != _SSO_HOST:
                         raise SyncError("登录页面不属于复旦统一身份认证。")
                     form_timeout = 5000 if cancel_event is not None else 20000
                     page.locator('#login-username').fill(username, timeout=form_timeout)
