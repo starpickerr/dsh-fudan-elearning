@@ -14,7 +14,10 @@ if __name__ == "__main__":
     root = Path(__file__).resolve().parent
     build = args.build_dir.resolve() if args.build_dir else root / "build"
     build_env = {**os.environ, "PYINSTALLER_CONFIG_DIR": str(build / "cache")}
+    windows_imports = []
     if os.name == "nt":
+        # GetFileInformationByHandle loads this dynamically to convert Windows timestamps.
+        windows_imports = ["--hidden-import", "win32timezone"]
         # A venv based on Conda borrows extension DLLs from the base interpreter.
         dll_dir = Path(sys.base_prefix) / "Library" / "bin"
         if dll_dir.is_dir():
@@ -46,6 +49,7 @@ if __name__ == "__main__":
             "mcp.shared",
             "--collect-data",
             "elearning_mcp",
+            *windows_imports,
             "--exclude-module",
             "pytest",
             "--exclude-module",

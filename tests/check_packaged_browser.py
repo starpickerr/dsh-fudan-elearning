@@ -1,4 +1,4 @@
-"""Run the frozen CLI and Chromium from a runtime expanded by the installed plugin."""
+"""Check the frozen CLI, Windows file dependency, and bundled Chromium."""
 import argparse
 import os
 import subprocess
@@ -12,6 +12,11 @@ def main():
     parser.add_argument("server", type=Path)
     server = parser.parse_args().server
     binary = server / ("elearning-mcp.exe" if os.name == "nt" else "elearning-mcp")
+    if os.name == "nt":
+        from PyInstaller.archive.readers import CArchiveReader
+
+        modules = CArchiveReader(str(binary)).open_embedded_archive("PYZ.pyz").toc
+        assert "win32timezone" in modules, "Frozen Windows downloads cannot read file metadata without win32timezone."
     clean_env = {k: v for k, v in os.environ.items() if k.upper() in {"SYSTEMROOT", "TEMP", "TMP", "HOME"}}
     help_text = subprocess.check_output([str(binary), "--help"], env=clean_env, timeout=60).decode("utf-8")
     assert "由 DSH 提供凭据" in help_text, "Packaged CLI did not return UTF-8 help in a pipe."
