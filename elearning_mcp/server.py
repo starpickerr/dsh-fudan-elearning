@@ -56,7 +56,7 @@ def parameter_schema(name):
                 "minItems": 1, "maxItems": 6, "uniqueItems": True}
     if name in {"offset", "limit", "lookback_days"}:
         return {"type": "integer"}
-    if name == "refresh_existing_content":
+    if name in {"refresh_existing_content", "catalog"}:
         return {"type": "boolean"}
     if name == "layout":
         return {"type": "string", "enum": ["managed", "courseware"]}
@@ -79,6 +79,7 @@ def create_server(data_dir, legacy_dir=None, user_id="local-default", *, hosted_
     methods = json.loads(Path(__file__).with_name("methods.json").read_text())
     if dsh_credentials:
         methods = {name: methods[name] for name in ('list_courses', 'fetch', 'list_files', 'download_file', 'get_assignment', 'submit_assignment')}
+        methods['list_courses']['params'] = ['catalog']
     store = None
     if dsh_credentials:
         from .dsh_credentials import DshCredentialStore

@@ -5,18 +5,48 @@ from pathlib import Path
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from elearning_mcp.dsh_credentials import DshCredentialStore
 from elearning_mcp.server import create_server
-from elearning_mcp.store import write_json
+from elearning_mcp.service import ElearningService
+from elearning_mcp.store import account_id, write_json
 
 ACCOUNT = {'username': 'synthetic', 'password': 'synthetic-password'}
 
 
 class DshCredentialTest(unittest.TestCase):
+    def test_course_scope_applies_to_briefing_and_direct_model_reads(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = DshCredentialStore(folder, ACCOUNT)
+            cfg = store.load_settings()
+            scope = Path(folder) / f'{account_id(cfg)}-course-scope.json'
+            write_json(scope, ['42'])
+            courses = [{'id': 42, 'name': 'Allowed'}, {'id': 43, 'name': 'Hidden'}]
+            canvas = Mock()
+            canvas.list.side_effect = lambda path, params=None: courses if path == '/api/v1/courses' else []
+            canvas.get.return_value = ({'id': 42}, None)
+            service = ElearningService(folder, store=store, client_factory=lambda _: canvas)
+            self.assertEqual(service.list_courses(), [{'id': '42', 'name': 'Allowed'}])
+            self.assertEqual(len(service.list_courses(catalog=True)), 2)
+            with patch('elearning_mcp.service.ElearningSource') as source:
+                source.return_value.fetch.return_value = Mock(items=[], errors=[], cursors={})
+                service.fetch(since='2026-01-01T00:00:00Z', until='2026-01-02T00:00:00Z', cursors={})
+                self.assertEqual(source.call_args.args[0]['courses'], ['42'])
+            for call in (lambda: service.fetch(course_ids=['43']),
+                         lambda: service.list_files(course_ids=['43']),
+                         lambda: service.download_file('43', '10', 'ignored'),
+                         lambda: service.get_assignment('43', '20'),
+                         lambda: service.submit_assignment('43', '20', [], 0)):
+                with self.assertRaises(PermissionError):
+                    call()
+            other = DshCredentialStore(folder, {**ACCOUNT, 'username': 'other-student'})
+            self.assertNotIn('model_course_ids', other.load_settings())
+            write_json(scope, None)
+            self.assertEqual(len(service.list_courses()), 2)
+
     def test_no_legacy_secret_reads_or_secret_writes(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

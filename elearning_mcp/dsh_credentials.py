@@ -4,7 +4,7 @@ import os
 from copy import deepcopy
 from threading import RLock
 
-from .store import DEFAULTS, ElearningStore
+from .store import DEFAULTS, ElearningStore, account_id
 
 
 def take_environment():
@@ -42,9 +42,18 @@ class DshCredentialStore(ElearningStore):
     def load_settings(self):
         old = super().load_settings()
         # Never use the old password, token or session file, including Keychain references.
-        return {**DEFAULTS, 'enabled': True, **self.account,
-                'courses': old.get('courses', []) if old.get('username') == self.account['username'] else [],
-                'request_interval': old.get('request_interval', 0.4)}
+        settings = {**DEFAULTS, 'enabled': True, **self.account,
+                    'courses': old.get('courses', []) if old.get('username') == self.account['username'] else [],
+                    'request_interval': old.get('request_interval', 0.4)}
+        try:
+            scope = json.loads((self.root / f'{account_id(settings)}-course-scope.json').read_text(encoding='utf-8'))
+        except FileNotFoundError:
+            return settings
+        if scope is not None and (not isinstance(scope, list) or not scope
+                or any(not isinstance(value, str) or not value.isascii() or not value.isdecimal() for value in scope)):
+            raise ValueError('课程访问范围无效，请在 eLearning 设置中重新保存。')
+        settings['model_course_ids'] = scope
+        return settings
 
     def has_credentials(self, cfg):
         return bool(self.account['password'])

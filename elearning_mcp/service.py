@@ -37,6 +37,9 @@ class ElearningService:
             self.store.import_legacy(legacy_dir)
 
     def _authorize_courses(self, cfg, courses):
+        scope = cfg.get('model_course_ids')
+        if scope is not None and any(str(course) not in scope for course in courses):
+            raise PermissionError('请求的课程不在 eLearning 允许访问的范围内。')
         if self.authorized_resources is None:
             return
         allowed = {(ref['kind'], ref['id']) for ref in self.authorized_resources}
@@ -91,11 +94,18 @@ class ElearningService:
         return self.store.drain_audit()
 
     # ----- discovery ---------------------------------------------------
-    def list_courses(self):
+    def list_courses(self, catalog=False):
         cfg = self._credentialed_settings()
         rows = course_list(self._client(cfg))
         self._check_cancelled()
+        if not catalog:
+            rows = self._visible_courses(cfg, rows)
         return [{"id": str(row["id"]), "name": row.get("name", str(row["id"]))} for row in rows]
+
+    @staticmethod
+    def _visible_courses(cfg, courses):
+        scope = cfg.get('model_course_ids')
+        return courses if scope is None else [course for course in courses if str(course['id']) in scope]
 
     def test_connection(self, payload):
         if not isinstance(payload, dict):
@@ -147,15 +157,17 @@ class ElearningService:
             end = parse_date(until)
         if not start or not end or start >= end:
             raise ValueError("请提供有效的 since/until 时间窗口，起点须早于终点")
-        selected = course_ids if course_ids is not None else ([] if cursors is not None else cfg.get("courses") or [])
+        selected = course_ids if course_ids is not None else ([] if cursors is not None or 'model_course_ids' in cfg else cfg.get("courses") or [])
         if not isinstance(selected, list) or any(not isinstance(value, str) or not value.strip() for value in selected):
             raise ValueError("course_ids 必须是课程 ID 列表")
+        if cfg.get('model_course_ids') is not None and selected:
+            self._authorize_courses(cfg, selected)
         window = {"start": start.astimezone(timezone.utc).isoformat(),
                   "end": end.astimezone(timezone.utc).isoformat()}
         client_factory = self._client
         if course_ids is not None or not selected:
             client = self._client(cfg)
-            courses = course_list(client)
+            courses = self._visible_courses(cfg, course_list(client))
             self._check_cancelled()
             selected = ([str(course["id"]) for course in select_courses(courses, selected)]
                         if selected else [str(course["id"]) for course in courses])
@@ -233,12 +245,14 @@ class ElearningService:
             if not isinstance(values, list) or any(not isinstance(value, str) or not value.strip() for value in values):
                 raise ValueError(f"{key} 必须是文件或课程 ID 列表")
         requested_courses = set(params.get("course_ids") or [])
+        if cfg.get('model_course_ids') is not None and requested_courses:
+            self._authorize_courses(cfg, requested_courses)
         requested_files = set(params.get("file_ids") or [])
         extensions = self._extensions(params)
         client = self._client(cfg)
-        available = course_list(client)
+        available = self._visible_courses(cfg, course_list(client))
         self._check_cancelled()
-        selectors = cfg.get("courses") or []
+        selectors = [] if 'model_course_ids' in cfg else cfg.get("courses") or []
         courses = select_courses(available, selectors) if selectors else available
         selected_ids = {str(course["id"]) for course in courses}
         if authorized and requested_courses - selected_ids:
