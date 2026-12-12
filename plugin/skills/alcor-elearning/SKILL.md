@@ -21,6 +21,8 @@ description: 查询 eLearning 课程、作业、公告、成绩和文件；下�
 
 since/until 使用带时区 ISO 8601；没有要求历史时采用有限的近期窗口。课程显式限定时必须传 course_ids。单页 limit 最大 50；按 next_offset 翻页，null 结束。fetch 返回 source_items、total、errors 和 status；partial 不能报告全部成功。日常列表提供摘要、课程与条目标识、时间和状态。如需一条完整原文，沿用相同筛选条件和时间窗口，以该条的 offset 和 limit: 1 重读，并核对 source_id。日常查询不传 cursors，简报由宿主管理游标。
 
+只处理 eLearning 插件设置允许读取的课程，简报沿用同一范围。找不到课程时让用户核对插件的课程范围，不凭旧课程 ID 反复重试，也不要把范围限制误报成登录过期。
+
 `mcp__elearning__list_files` 列文件目录，可筛选课程、file_ids 和格式：
 
 ```json

@@ -1,14 +1,19 @@
 import { summarizeCoursePage } from './elearning-list.js'
-import { createHash } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
+import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { Service } from '@deepseek-ai/cordis'
 import z from '@deepseek-ai/schemastery'
 import { z as schema } from 'zod'
 import { credentialKey } from '@deepseek-ai/dsh-credentials'
 import * as McpClient from '@deepseek-ai/dsh-mcp-client'
+import { resolveRuntime } from './runtime-cache.js'
 import { checkMessages } from '../../../dsh-alcor-secretary/packages/dsh-alcor-plugin-information/src/elearning-status.js'
 
 export const accountKey = credentialKey('alcor-elearning', 'account')
 export const accountSchema = schema.object({ username: schema.string().trim().min(1).max(160), password: schema.string().min(1).max(4096) }).strict()
+const courseScope = schema.array(schema.string().regex(/^[0-9]+$/)).min(1).nullable()
+const accountId = username => 'canvas-' + createHash('sha256').update('https://elearning.fudan.edu.cn|' + username).digest('hex').slice(0, 16)
 
 export async function checkConnection(ctx) {
   if (!ctx.tools.executable('mcp__elearning__list_courses')) return { status: 'disconnected' }
@@ -32,7 +37,7 @@ export async function checkConnection(ctx) {
 
 export default class Elearning extends Service {
   static inject = ['credentials', 'authorization', 'tools']
-  static Config = z.object({ command: z.string().required(), cwd: z.string().required(), dataDir: z.string().required(), args: z.array(z.string()).default(['-m', 'elearning_mcp.server']) })
+  static Config = z.object({ profile: z.string().required(), dataDir: z.string().required() })
 
   constructor(ctx, config) {
     super(ctx, 'alcorElearning')
@@ -41,6 +46,8 @@ export default class Elearning extends Service {
     this.generation = 0
     this.active = null
     this.closed = false
+    this.catalogCalls = new Set()
+    this.scopeUpdates = Promise.resolve()
   }
 
   async [Service.init]() {
@@ -59,10 +66,16 @@ export default class Elearning extends Service {
       const generation = this.generation
       const record = await this.ctx.credentials.readRecord(accountKey)
       if (generation !== this.generation || !this.active || JSON.stringify(record) !== this.active) return { kind: 'deny', reason: 'eLearning 凭据已变化或尚未连接，请刷新连接。' }
+      if (decision.kind === 'deny') return decision
+      await this.queueScope(() => this.readScope(accountId(record.payload.username.trim())))
       return decision
     })
     this.ctx.tools.guard(execution => {
-      if (execution.name.startsWith('mcp__elearning__') && !this.active) return 'eLearning 凭据已变化或尚未连接，请刷新连接。'
+      if (!execution.name.startsWith('mcp__elearning__')) return
+      if (!this.active) return 'eLearning 凭据已变化或尚未连接，请刷新连接。'
+      if (execution.arguments?.catalog === true && (execution.agent || !this.catalogCalls.has(execution.callId))) {
+        return '完整课程目录只在本机课程设置中可用。'
+      }
     })
     this.ctx.on('credentials/record-updated', key => {
       if (key === accountKey) return this.refresh()
@@ -89,12 +102,14 @@ export default class Elearning extends Service {
       if (record.kind !== 'grant') throw new Error('eLearning 凭据格式无效，请重新输入。')
       const account = accountSchema.safeParse(record.payload)
       if (!account.success) throw new Error('eLearning 凭据格式无效，请重新输入。')
+      const { command, cwd } = await resolveRuntime(this.config.profile)
+      if (this.closed || generation !== this.generation) return
       // Keep secrets out of plugin configuration/settings; only the child transport receives them.
       this.connection = this.ctx.plugin(async inner => {
         await McpClient.apply(inner, McpClient.Config({
-          transport: 'stdio', serverName: 'elearning', command: this.config.command,
-          args: [...this.config.args, '--data-dir', this.config.dataDir, '--dsh-credentials'],
-          cwd: this.config.cwd, env: { ALCOR_ELEARNING_CREDENTIAL: JSON.stringify(account.data) },
+          transport: 'stdio', serverName: 'elearning', command, cwd,
+          args: ['--data-dir', this.config.dataDir, '--dsh-credentials'],
+          env: { ALCOR_ELEARNING_CREDENTIAL: JSON.stringify(account.data) },
           toolCallTimeoutMs: 180000, failOnStartupError: true,
         }))
       })
@@ -115,13 +130,73 @@ export default class Elearning extends Service {
 
   checkConnection() { return checkConnection(this.ctx) }
 
+  queueScope(work) {
+    const operation = this.scopeUpdates.then(work)
+    this.scopeUpdates = operation.catch(() => {})
+    return operation
+  }
+
+  async writeScope(path, ids) {
+    await mkdir(this.config.dataDir, { recursive: true })
+    const temporary = path + '.' + randomUUID()
+    try {
+      await writeFile(temporary, JSON.stringify(ids), { flag: 'wx', mode: 0o600 })
+      await rename(temporary, path)
+    } finally { await rm(temporary, { force: true }) }
+  }
+
+  async readScope(id) {
+    const path = join(this.config.dataDir, id + '-course-scope.json')
+    try { return courseScope.parse(JSON.parse(await readFile(path, 'utf8'))) }
+    catch (error) { if (error.code !== 'ENOENT') throw error }
+    const previous = await this.ctx.get('alcorOrganizer')?.legacySchoolCourseScope?.(id)
+    if (previous !== undefined) {
+      const ids = courseScope.parse(previous)
+      await this.writeScope(path, ids)
+      return ids
+    }
+    return null
+  }
+
+  async courseOptions() {
+    const id = randomUUID()
+    this.catalogCalls.add(id)
+    try {
+      const { results } = await this.ctx.tools.execute({ signal: AbortSignal.timeout(185000), calls: [{
+        type: 'tool-call', id, name: 'mcp__elearning__list_courses', arguments: '{"catalog":true}',
+      }] })
+      const result = results[0]?.result
+      if (!result || result.isError) throw new Error('无法读取课程目录，请在 eLearning 插件中测试连接。')
+      return result.value?.structuredContent?.value
+    } finally { this.catalogCalls.delete(id) }
+  }
+
+  async setCourseScope(id, ids, expected) {
+    const next = courseScope.parse(ids)
+    const previous = courseScope.parse(expected)
+    return this.queueScope(async () => {
+      const record = await this.ctx.credentials.readRecord(accountKey)
+      if (!this.active || JSON.stringify(record) !== this.active || accountId(record.payload.username.trim()) !== id) {
+        throw new Error('eLearning 账号已变更，请刷新课程范围。')
+      }
+      const current = await this.readScope(id)
+      if (current?.length !== previous?.length || current?.some(value => !previous.includes(value))) {
+        throw new Error('课程范围已在其他页面修改，请刷新。')
+      }
+      const saved = next === null ? null : [...new Set(next)].sort()
+      await this.writeScope(join(this.config.dataDir, id + '-course-scope.json'), saved)
+      return saved
+    })
+  }
+
   async briefingSource() {
     if (!this.active) return null
     const record = await this.ctx.credentials.readRecord(accountKey)
     const account = record?.kind === 'grant' && accountSchema.safeParse(record.payload)
     if (!account?.success || JSON.stringify(record) !== this.active) return null
-    const id = 'canvas-' + createHash('sha256').update('https://elearning.fudan.edu.cn|' + account.data.username).digest('hex').slice(0, 16)
-    return { source: 'elearning', accountId: id, label: '复旦 eLearning', tool: 'mcp__elearning__fetch', method: 'fetch', arguments: {} }
+    const id = accountId(account.data.username)
+    const scope = await this.queueScope(() => this.readScope(id))
+    return { source: 'elearning', accountId: id, label: '复旦 eLearning', tool: 'mcp__elearning__fetch', method: 'fetch', arguments: { course_ids: scope } }
   }
 
   async save(input) {

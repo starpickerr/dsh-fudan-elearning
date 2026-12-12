@@ -15,6 +15,7 @@ def main():
     if os.name == "nt":
         from PyInstaller.archive.readers import CArchiveReader
 
+        assert (server / "_internal").is_dir(), "Windows must reuse the cached runtime rather than extracting it on every launch."
         modules = CArchiveReader(str(binary)).open_embedded_archive("PYZ.pyz").toc
         assert "win32timezone" in modules, "Frozen Windows downloads cannot read file metadata without win32timezone."
     clean_env = {k: v for k, v in os.environ.items() if k.upper() in {"SYSTEMROOT", "TEMP", "TMP", "HOME"}}

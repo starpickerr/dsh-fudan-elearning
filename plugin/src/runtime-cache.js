@@ -1,11 +1,32 @@
 import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { lstat, mkdir, mkdtemp, readFile, realpath, rename, rm, writeFile } from 'node:fs/promises'
-import { join } from 'node:path'
+import { join, toNamespacedPath } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { pipeline } from 'node:stream/promises'
 import { extract } from 'tar'
 
 const complete = '.dsh-runtime-ready'
+
+export async function resolveRuntime(profile) {
+  const platform = `${process.platform}-${process.arch}`
+  const bundled = new URL('../server/', import.meta.url)
+  let directory = fileURLToPath(bundled)
+  if (!await statIfPresent(new URL('platform.json', bundled))) {
+    let manifest
+    try { manifest = import.meta.resolve(`@starpickerr/dsh-fudan-elearning-${platform}/package.json`) }
+    catch (cause) {
+      throw new Error(`未安装与 ${platform} 匹配的插件组件。支持 Apple 芯片 Mac 和 Windows x64；请使用包含可选依赖的安装方式。`, { cause })
+    }
+    directory = await ensureRuntime(fileURLToPath(new URL('./', manifest)), profile, platform)
+  }
+  const { target } = JSON.parse(await readFile(join(directory, 'platform.json'), 'utf8'))
+  if (target !== platform) throw new Error(`此安装包适用于 ${target}，请安装当前平台的版本。`)
+  return {
+    command: toNamespacedPath(join(directory, process.platform === 'win32' ? 'elearning-mcp.exe' : 'elearning-mcp')),
+    cwd: toNamespacedPath(directory),
+  }
+}
 
 async function statIfPresent(path) {
   try { return await lstat(path) } catch (error) {

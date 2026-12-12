@@ -32,7 +32,7 @@ if __name__ == "__main__":
             # MCP and redirected CLI output are UTF-8 even on legacy Windows code pages.
             "--python-option",
             "X utf8",
-            "--onefile" if os.name == "nt" else "--onedir",
+            "--onedir",
             "--name",
             "elearning-mcp",
             "--distpath",

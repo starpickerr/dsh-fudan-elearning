@@ -50,15 +50,9 @@ try {
   const output = mode ? join(stage, 'package') : directory
   const server = mode ? join(stage, 'platform-server') : join(output, 'server')
   await rm(server, { recursive: true, force: true })
-  if (process.platform === 'win32') {
-    // The one-file bootloader extracts DLLs under TEMP, away from pnpm's nested install path.
-    await mkdir(server, { recursive: true })
-    const binary = source.binary + '.exe'
-    await cp(join(stage, binary), join(server, binary))
-  } else {
-    // npm archives omit symlinks, including PyInstaller's linked runtime libraries.
-    await cp(join(stage, source.binary), server, { recursive: true, dereference: true })
-  }
+  // Ship the unpacked runtime once; the DSH cache keeps it outside pnpm's nested install path.
+  // npm archives omit symlinks, including PyInstaller's linked runtime libraries.
+  await cp(join(stage, source.binary), server, { recursive: true, dereference: true })
   // A clean staging cache pins the shell to this driver, never to the packager's browser.
   const browsers = join(stage, 'browsers')
   execFileSync(python, ['-m', 'playwright', 'install', '--only-shell', 'chromium'], {
