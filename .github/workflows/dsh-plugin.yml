@@ -59,7 +59,7 @@ jobs:
         id: versions
         shell: bash
         run: |
-          node -e "const versions=require('./plugin/package.json').engines.dsh.split(' || '); require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT,'hosts='+JSON.stringify(versions)+'\n')"
+          node -e "const pkg=require('./plugin/package.json'); const versions=pkg.engines.dsh.split(' || '); require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT,'version='+pkg.version+'\nhosts='+JSON.stringify(versions)+'\n')"
       - name: Build and verify the offline npm plugin
         working-directory: dsh-fudan-elearning/plugin
         shell: bash
@@ -68,6 +68,12 @@ jobs:
           npm run pack:public
           npm run pack:platform
           npm run test:pack
+      - uses: actions/upload-artifact@v7
+        if: runner.os == 'macOS'
+        with:
+          name: release-wrapper
+          path: dsh-fudan-elearning/plugin/starpickerr-dsh-fudan-elearning-${{ steps.versions.outputs.version }}.tgz
+          if-no-files-found: error
       - uses: actions/upload-artifact@v7
         with:
           name: dsh-plugin-${{ matrix.platform }}
@@ -89,13 +95,29 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
-          node-version: '26'
+          node-version: '24.22.3'
+      - name: Install the official Host outside the test profile
+        shell: bash
+        env:
+          TEST_DSH_VERSION: ${{ matrix.version }}
+        run: |
+          npm install --prefix host --ignore-scripts --no-audit --no-fund --fetch-retries=2 --fetch-timeout=90000 --loglevel=http "@deepseek-ai/dsh@$TEST_DSH_VERSION"
+          node -e "require('node:assert/strict').equal(require('./host/node_modules/@deepseek-ai/dsh/package.json').version,process.env.TEST_DSH_VERSION)"
       - uses: actions/download-artifact@v8
         with:
           name: dsh-plugin-${{ runner.os == 'Windows' && 'win-x64' || 'mac-arm64' }}
           path: plugin
+      # Both systems must exercise exactly the same universal package. Windows
+      # checkouts can change newlines, including CSS embedded in the JS bundle.
+      - uses: actions/download-artifact@v8
+        if: runner.os == 'Windows'
+        with:
+          name: release-wrapper
+          path: plugin
+      - name: Record tested archive digests
+        shell: bash
+        run: |
+          node -e "const fs=require('node:fs');for(const file of fs.readdirSync('plugin').filter(f=>f.endsWith('.tgz')))console.log(file,require('node:crypto').createHash('sha256').update(fs.readFileSync('plugin/'+file)).digest('hex'))"
       - name: Verify the packed plugin on the official DSH Host
         working-directory: plugin
-        env:
-          TEST_DSH_VERSION: ${{ matrix.version }}
-        run: npm run test:host
+        run: npm run test:host -- node --expose-internals "${{ github.workspace }}/host/node_modules/@deepseek-ai/dsh/lib/bin.js"
