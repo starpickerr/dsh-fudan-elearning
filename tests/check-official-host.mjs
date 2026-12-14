@@ -83,12 +83,14 @@ try {
     console.log('Official Host: installed, account RPC and restart verified',label,version,platform)
   }
   if(command) await verify(command,args,'local')
-  else for(const release of engines.dsh.split(' || ')){
+  else for(const release of (process.env.TEST_DSH_VERSION ? [process.env.TEST_DSH_VERSION] : engines.dsh.split(' || '))){
+    assert(engines.dsh.split(' || ').includes(release))
+    console.log('Installing DSH', release)
     assert.match(release,/^\d+\.\d+\.\d+(?:-[a-z]+\.\d+)?$/)
     const dir=join(home,'host-'+release)
     await mkdir(dir)
     await writeFile(join(dir,'package.json'),'{"private":true}')
-    const installer=spawn(process.execPath,[npm,'install','--ignore-scripts','--no-audit','--no-fund',
+    const installer=spawn(process.execPath,[npm,'install','--ignore-scripts','--no-audit','--no-fund','--prefer-offline','--fetch-retries=2','--loglevel=http',
       '@deepseek-ai/dsh@'+release],{cwd:dir,env,stdio:'inherit'})
     assert.equal((await once(installer,'exit'))[0],0)
     const host=join(dir,'node_modules','@deepseek-ai','dsh')

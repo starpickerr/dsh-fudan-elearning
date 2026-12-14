@@ -102,7 +102,7 @@
     "pack:platform": "node build.mjs platform",
     "pack:local": "npm pack --pack-destination",
     "pack:public": "node pack-public.mjs",
-    "test:pack": "node --test ../tests/dev-school.test.mjs ../tests/briefing-provider.test.mjs && node ../tests/check-plugin-pair.mjs && npm run test:host",
+    "test:pack": "node --test ../tests/dev-school.test.mjs ../tests/briefing-provider.test.mjs && node ../tests/check-plugin-pair.mjs",
     "test:host": "node ../tests/check-official-host.mjs"
   },
   "devDependencies": {

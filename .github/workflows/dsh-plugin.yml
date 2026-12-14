@@ -9,6 +9,8 @@ on:
 
 jobs:
   pack:
+    outputs:
+      hosts: ${{ steps.versions.outputs.hosts }}
     strategy:
       matrix:
         include:
@@ -53,6 +55,11 @@ jobs:
           "$python_exe" -m unittest tests.test_transfer_client tests.test_assignment_transfers tests.test_dsh_credentials tests.test_aws_chunked_downloads
           npm ci --prefix plugin --ignore-scripts
         shell: bash
+      - name: Read exact supported DSH versions
+        id: versions
+        shell: bash
+        run: |
+          node -e "const versions=require('./plugin/package.json').engines.dsh.split(' || '); require('node:fs').appendFileSync(process.env.GITHUB_OUTPUT,'hosts='+JSON.stringify(versions)+'\n')"
       - name: Build and verify the offline npm plugin
         working-directory: dsh-fudan-elearning/plugin
         shell: bash
@@ -66,3 +73,29 @@ jobs:
           name: dsh-plugin-${{ matrix.platform }}
           path: dsh-fudan-elearning/plugin/*.tgz
           if-no-files-found: error
+
+  host:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [macos-15, windows-latest]
+        version: ${{ fromJSON(needs.pack.outputs.hosts) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '26'
+      - uses: actions/download-artifact@v8
+        with:
+          name: dsh-plugin-${{ runner.os == 'Windows' && 'win-x64' || 'mac-arm64' }}
+          path: plugin
+      - name: Verify the packed plugin on the official DSH Host
+        working-directory: plugin
+        env:
+          TEST_DSH_VERSION: ${{ matrix.version }}
+        run: npm run test:host
