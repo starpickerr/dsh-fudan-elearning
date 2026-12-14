@@ -1,6 +1,6 @@
 # 复旦 eLearning DSH 插件
 
-独立安装包为 `@starpickerr/dsh-fudan-elearning`，适配官方 DSH Desktop 0.2.2-rc.5，支持 Windows x64 和 Apple 芯片的 Mac。在 DSH 的插件设置保存学工号和密码、检查连接。在对话里查询课程、公告、成绩和作业，并通过宿主权限管理下载与文件型作业提交。
+独立安装包为 `@starpickerr/dsh-fudan-elearning`，适配官方 DSH Desktop 0.2.2-rc.5、0.3.0-rc.1 和 0.3.0-rc.2，支持 Windows x64 和 Apple 芯片的 Mac。在 DSH 的插件设置保存学工号和密码、检查连接。在对话里查询课程、公告、成绩和作业，并通过宿主权限管理下载与文件型作业提交。
 
 凭据仅由 DSH 凭据服务管理，连接设置只供本机账号使用。模型工具通过 DSH 工具权限启用或限制。启用 Alcor 时可在简报中使用同一已配置来源，现有配置和已选范围沿用原来的连接身份。
 

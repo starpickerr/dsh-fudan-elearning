@@ -1,6 +1,6 @@
 {
   "name": "@starpickerr/dsh-fudan-elearning",
-  "version": "0.2.8",
+  "version": "0.3.0",
   "description": "复旦 eLearning连接，使用 DSH 原生凭据",
   "type": "module",
   "license": "MIT",
@@ -88,7 +88,7 @@
   },
   "engines": {
     "node": ">=24.9.0",
-    "dsh": "0.2.2-rc.5"
+    "dsh": "0.2.2-rc.5 || 0.3.0-rc.1 || 0.3.0-rc.2"
   },
   "repository": {
     "type": "git",
@@ -102,7 +102,8 @@
     "pack:platform": "node build.mjs platform",
     "pack:local": "npm pack --pack-destination",
     "pack:public": "node pack-public.mjs",
-    "test:pack": "node ../tests/check-plugin-pair.mjs"
+    "test:pack": "node --test ../tests/dev-school.test.mjs ../tests/briefing-provider.test.mjs && node ../tests/check-plugin-pair.mjs && npm run test:host",
+    "test:host": "node ../tests/check-official-host.mjs"
   },
   "devDependencies": {
     "@deepseek-ai/dsh-typert-protocol": "0.2.2-alpha.3",
