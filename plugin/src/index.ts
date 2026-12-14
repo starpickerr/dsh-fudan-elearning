@@ -4,6 +4,7 @@ import { join } from 'node:path'
 import { Service } from '@deepseek-ai/cordis'
 import { Remote, TypertRemoteService } from '@deepseek-ai/dsh-typert-protocol'
 import { dshHomePath } from '@deepseek-ai/dsh-home-paths'
+import { schoolMode } from './dev-school.js'
 import Elearning, { checkConnection } from './elearning.js'
 import { remote, schemas } from './remote.js'
 import { initializeProfile } from '../../../dsh-alcor-secretary/packages/dsh-alcor-organizer/src/profile-migration.js'
@@ -32,6 +33,7 @@ export async function apply(ctx, config) {
   const profile = ctx.get('profileContext')?.dir ?? dshHomePath('profiles', 'default')
   registerBundledSkills(ctx, 'alcor-elearning', new URL('../skills/', import.meta.url))
   guardSource(ctx,config,'mcp__elearning__')
+  if (schoolMode() !== 'daily' && ctx.get('alcorElearning')) throw Error('Dev 不复用外部 eLearning 连接。')
   if (ctx.get('alcorElearning')) ctx.logger.warn('沿用已有的 eLearning 连接；如需使用随包服务，请停用旧配置后重启。')
   else await ctx.plugin(Elearning, { profile, dataDir: join(profile, 'alcor', 'elearning') }).await()
   await ctx.plugin(SchoolRemote).await()

@@ -1,3 +1,5 @@
+import { briefingProvider } from './briefing-provider.js'
+import { schoolMode, schoolDenied, simulateSubmission, course } from './dev-school.js'
 import { summarizeCoursePage } from './elearning-list.js'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -67,11 +69,14 @@ export default class Elearning extends Service {
       const record = await this.ctx.credentials.readRecord(accountKey)
       if (generation !== this.generation || !this.active || JSON.stringify(record) !== this.active) return { kind: 'deny', reason: 'eLearning 凭据已变化或尚未连接，请刷新连接。' }
       if (decision.kind === 'deny') return decision
+      const denial = schoolDenied(execution.name)
+      if (denial) return {kind:'deny',reason:denial}
       await this.queueScope(() => this.readScope(accountId(record.payload.username.trim())))
       return decision
     })
     this.ctx.tools.guard(execution => {
       if (!execution.name.startsWith('mcp__elearning__')) return
+      if (schoolDenied(execution.name)) return schoolDenied(execution.name)
       if (!this.active) return 'eLearning 凭据已变化或尚未连接，请刷新连接。'
       if (execution.arguments?.catalog === true && (execution.agent || !this.catalogCalls.has(execution.callId))) {
         return '完整课程目录只在本机课程设置中可用。'
@@ -90,6 +95,12 @@ export default class Elearning extends Service {
     await this.refresh().catch(() => undefined)
   }
 
+  devRefresh() { return this.refresh() }
+  devExercise() {
+    const receipt = simulateSubmission(this.attempt ?? 0)
+    this.attempt = receipt.attempt
+    return receipt
+  }
   refresh() {
     const generation = ++this.generation
     this.active = null
@@ -97,6 +108,7 @@ export default class Elearning extends Service {
       await this.connection?.dispose()
       this.connection = null
       if (this.closed || generation !== this.generation) return
+      if (schoolMode() === 'mock') return
       const record = await this.ctx.credentials.readRecord(accountKey)
       if (!record) return
       if (record.kind !== 'grant') throw new Error('eLearning 凭据格式无效，请重新输入。')
@@ -159,6 +171,7 @@ export default class Elearning extends Service {
   }
 
   async courseOptions() {
+    if (schoolMode() === 'mock') return [course]
     const id = randomUUID()
     this.catalogCalls.add(id)
     try {
@@ -188,6 +201,8 @@ export default class Elearning extends Service {
       return saved
     })
   }
+
+  briefingProvider() { return briefingProvider(this) }
 
   async briefingSource() {
     if (!this.active) return null
